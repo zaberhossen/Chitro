@@ -1,0 +1,17 @@
+{
+  "name": "graphite_fill",
+  "type": "module",
+  "description": "Flood fill / magic wand for the Chitro sketch app (WebAssembly)",
+  "version": "0.1.0",
+  "license": "MIT",
+  "files": [
+    "graphite_fill_bg.wasm",
+    "graphite_fill.js",
+    "graphite_fill.d.ts"
+  ],
+  "main": "graphite_fill.js",
+  "types": "graphite_fill.d.ts",
+  "sideEffects": [
+    "./snippets/*"
+  ]
+}
