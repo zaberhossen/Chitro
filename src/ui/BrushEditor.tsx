@@ -1,9 +1,9 @@
 import { useMemo, useRef } from 'react';
 import { BRUSH_PRESETS, ERASER_PRESETS } from '../engine/brush/presets';
 import { STAMP_LABELS, type StampId } from '../engine/brush/stamps';
-import { isDirect, type BrushEngine, type BrushSettings } from '../engine/brush/types';
+import { isDirect, screenCell, type BrushEngine, type BrushSettings } from '../engine/brush/types';
 import { PressureCurve } from '../engine/input/pressure';
-import { DabPreview, fmtSize, sizeToSlider, sliderToSize } from './BrushPanel';
+import { DabPreview, fmtSize, SizeSlider } from './BrushPanel';
 import { activePresetId, useApp } from './store';
 
 const ENGINE_LABELS: Record<BrushEngine, string> = {
@@ -70,7 +70,10 @@ export function BrushEditor() {
       </Section>
 
       <Section title="Shape">
-        <Slider label="Size" value={sizeToSlider(b.size)} min={0} max={1000} display={fmtSize(b.size)} onChange={(v) => upd({ size: sliderToSize(v) })} />
+        <label className="slider">
+          <span className="row"><span>Size</span><span className="val">{fmtSize(b.size)}</span></span>
+          <SizeSlider size={b.size} onChange={(size) => upd({ size })} />
+        </label>
         {b.stamp === 'round' && <Slider label="Hardness" value={b.hardness * 100} onChange={(v) => upd({ hardness: v / 100 })} display={pct(b.hardness)} />}
         <Slider label="Roundness" value={b.roundness * 100} min={5} onChange={(v) => upd({ roundness: v / 100 })} display={pct(b.roundness)} />
         <Slider label="Angle" value={b.angle} min={-90} max={90} onChange={(v) => upd({ angle: v })} display={`${b.angle}°`} />
@@ -113,6 +116,23 @@ export function BrushEditor() {
           </>
         )}
       </Section>
+
+      {!direct && (
+        <Section title="Ink texture">
+          <Slider label="Ragged edge" value={(b.edgeNoise ?? 0) * 100} onChange={(v) => upd({ edgeNoise: v / 100 })} display={pct(b.edgeNoise ?? 0)} />
+          <Slider label="Worn speckle" value={(b.speckle ?? 0) * 100} onChange={(v) => upd({ speckle: v / 100 })} display={pct(b.speckle ?? 0)} />
+          <Select label="Print screen" value={b.screen ?? 'none'} options={{ none: 'None', dots: 'Halftone dots', lines: 'Line screen' }}
+            onChange={(v) => upd({ screen: v as BrushSettings['screen'] })} />
+          {b.screen && b.screen !== 'none' && (
+            <>
+              <Slider label="Screen size" value={b.screenSize ?? 6} min={2} max={24}
+                onChange={(v) => upd({ screenSize: v })} display={`${screenCell(b).toFixed(1)} px`} />
+              <Check label="Scale screen with brush size" value={b.screenScale !== false} onChange={(v) => upd({ screenScale: v })} />
+            </>
+          )}
+          <p className="hint">Screens turn pressure into dot size; use build-up “max” for an even print.</p>
+        </Section>
+      )}
 
       <Section title="Paper grain">
         <Slider label="Strength" value={b.grain * 100} onChange={(v) => upd({ grain: v / 100 })} display={pct(b.grain)} />

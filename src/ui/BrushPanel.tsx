@@ -1,12 +1,12 @@
-import { useMemo } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import { BRUSH_PRESETS, CATEGORY_ORDER, ERASER_PRESETS } from '../engine/brush/presets';
 import { isDirect, type BrushCategory, type BrushPreset, type BrushSettings } from '../engine/brush/types';
 import { activePresetId, useApp } from './store';
 import { IconBtn } from './Toolbar';
 
 /** Log-scale slider helpers for brush size (1 … 1000 px). */
-export const sizeToSlider = (size: number) => Math.round((Math.log(size) / Math.log(1000)) * 1000);
-export const sliderToSize = (v: number) => Math.max(1, Math.round(Math.exp((v / 1000) * Math.log(1000)) * 10) / 10);
+export const sizeToSlider = (size: number) => (Math.log(Math.max(1, size)) / Math.log(1000)) * 1000;
+export const sliderToSize = (v: number) => Math.min(1000, Math.max(1, Math.round(Math.exp((v / 1000) * Math.log(1000)) * 100) / 100));
 export const fmtSize = (s: number) => `${s.toFixed(s < 10 ? 1 : 0)} px`;
 
 function useGroups() {
@@ -45,7 +45,7 @@ export function BrushPalette() {
 
       <label className="pal-slider" title="Size ([ / ])">
         <span className="row"><span>Size</span><span className="val">{fmtSize(b.size)}</span></span>
-        <input type="range" min={0} max={1000} value={sizeToSlider(b.size)} onChange={(e) => updateBrush({ size: sliderToSize(Number(e.target.value)) })} />
+        <SizeSlider size={b.size} onChange={(size) => updateBrush({ size })} />
       </label>
       <label className="pal-slider">
         <span className="row"><span>{isDirect(b.engine) ? 'Strength' : 'Opacity'}</span><span className="val">{Math.round(b.opacity * 100)}%</span></span>
@@ -105,24 +105,99 @@ export function BrushLibrary() {
 
 /** Tiny stroke icon: a tapered S drawn with the preset's pressure behaviour. */
 export function DabPreview({ s }: { s: BrushSettings }) {
+  const id = useId().replace(/:/g, '');
   const dots = useMemo(() => {
     const out: { x: number; y: number; r: number; o: number }[] = [];
+    const scattered = s.stamp === 'splat' || s.stamp === 'specks' || s.scatter >= 1;
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
     for (let i = 0; i <= 24; i++) {
       const t = i / 24;
       const p = Math.sin(t * Math.PI);
       const size = s.pressureSize ? s.minSize + (1 - s.minSize) * p : 1;
+      const r = Math.max(0.4, size * Math.min(4, 1 + Math.log2(s.size) * 0.5));
       out.push({
-        x: 4 + t * 32,
-        y: 10 + Math.sin(t * Math.PI * 2) * 4,
-        r: Math.max(0.4, size * Math.min(4, 1 + Math.log2(s.size) * 0.5)),
+        x: 4 + t * 32 + (scattered ? (rnd() - 0.5) * 8 : 0),
+        y: 10 + Math.sin(t * Math.PI * 2) * 4 + (scattered ? (rnd() - 0.5) * 10 : 0),
+        r: scattered ? 0.3 + rnd() * rnd() * 2.4 : r,
         o: Math.min(1, s.opacity * (s.pressureOpacity ? 0.25 + 0.75 * p : 1) * (s.hardness < 0.3 && s.stamp === 'round' ? 0.35 : 1)),
       });
     }
     return out;
   }, [s]);
+  const screen = s.screen && s.screen !== 'none';
   return (
     <svg className="dabpreview" viewBox="0 0 40 20">
-      {dots.map((d, i) => <circle key={i} cx={d.x} cy={d.y} r={d.r} opacity={d.o} />)}
+      {screen && (
+        <defs>
+          <pattern id={`scr${id}`} width="2.2" height="2.2" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+            {s.screen === 'dots' ? <circle cx="1.1" cy="1.1" r="0.6" fill="currentColor" /> : <rect width="2.2" height="0.8" fill="currentColor" />}
+          </pattern>
+          <mask id={`m${id}`}>{dots.map((d, i) => <circle key={i} cx={d.x} cy={d.y} r={d.r} fill="#fff" />)}</mask>
+        </defs>
+      )}
+      {screen
+        ? <rect width="40" height="20" fill={`url(#scr${id})`} mask={`url(#m${id})`} />
+        : dots.map((d, i) => <circle key={i} cx={d.x} cy={d.y} r={d.r} opacity={d.o} />)}
     </svg>
   );
 }
+
+/**
+ * Log-scale brush size slider with smooth, pen-friendly dragging.
+ * - Grabbing the thumb never jumps it; clicking the track moves it there.
+ * - The drag is relative and keeps a float position (no round-trip snapping).
+ * - Hold Shift for fine control (1/5 speed); arrow keys nudge.
+ */
+export function SizeSlider({ size, onChange }: { size: number; onChange: (size: number) => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ x: number; pos: number; fine: boolean } | null>(null);
+  const [live, setLive] = useState<number | null>(null); // float position while dragging
+  const pos = live ?? sizeToSlider(size) / 1000;
+
+  const commit = (p: number) => {
+    const c = Math.min(1, Math.max(0, p));
+    setLive(drag.current ? c : null);
+    onChange(sliderToSize(c * 1000));
+    return c;
+  };
+  const width = () => Math.max(1, (ref.current?.clientWidth ?? 100) - THUMB);
+
+  return (
+    <div ref={ref} className="size-slider" role="slider" tabIndex={0}
+      aria-valuemin={1} aria-valuemax={1000} aria-valuenow={Math.round(size)} aria-label="Brush size"
+      onPointerDown={(e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        e.currentTarget.focus();
+        const r = e.currentTarget.getBoundingClientRect();
+        const thumbX = r.left + THUMB / 2 + pos * width();
+        let p = pos;
+        if (Math.abs(e.clientX - thumbX) > THUMB) p = (e.clientX - r.left - THUMB / 2) / width();
+        drag.current = { x: e.clientX, pos: Math.min(1, Math.max(0, p)), fine: e.shiftKey };
+        commit(drag.current.pos);
+      }}
+      onPointerMove={(e) => {
+        const d = drag.current;
+        if (!d) return;
+        if (d.fine !== e.shiftKey) { // re-base so toggling Shift mid-drag doesn't jump
+          d.pos = d.pos + ((e.clientX - d.x) / width()) * (d.fine ? 0.2 : 1);
+          d.x = e.clientX;
+          d.fine = e.shiftKey;
+        }
+        commit(d.pos + ((e.clientX - d.x) / width()) * (d.fine ? 0.2 : 1));
+      }}
+      onPointerUp={() => { drag.current = null; setLive(null); }}
+      onPointerCancel={() => { drag.current = null; setLive(null); }}
+      onKeyDown={(e) => {
+        const k = e.shiftKey ? 0.002 : 0.01;
+        if (e.key === 'ArrowRight' || e.key === 'ArrowUp') { e.preventDefault(); commit(pos + k); }
+        else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') { e.preventDefault(); commit(pos - k); }
+      }}>
+      <div className="size-track"><div className="size-fill" style={{ width: `${pos * 100}%` }} /></div>
+      <div className="size-thumb" style={{ left: `calc(${pos} * (100% - ${THUMB}px))` }} />
+    </div>
+  );
+}
+const THUMB = 14;

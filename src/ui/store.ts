@@ -248,6 +248,11 @@ function sanitize(b: BrushSettings): BrushSettings {
     scatter: num(b.scatter, 0, 5, 0),
     tiltSize: num(b.tiltSize, 0, 3, 0),
     grainScale: num(b.grainScale, 0.1, 8, 1),
+    screen: b.screen === 'dots' || b.screen === 'lines' ? b.screen : 'none',
+    screenSize: num(b.screenSize, 2, 64, 6),
+    screenScale: b.screenScale !== false,
+    edgeNoise: num(b.edgeNoise, 0, 1, 0),
+    speckle: num(b.speckle, 0, 1, 0),
   };
 }
 

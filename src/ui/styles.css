@@ -104,6 +104,15 @@ select {
 select option { background: var(--panel-solid); color: var(--text); }
 .row { display: flex; justify-content: space-between; color: var(--dim); }
 .slider { display: block; }
+.size-slider { position: relative; height: 20px; margin: 2px 0; cursor: pointer; touch-action: none; outline: none; }
+.size-track { position: absolute; left: 0; right: 0; top: 50%; height: 4px; margin-top: -2px; border-radius: 2px; background: var(--line-strong); overflow: hidden; }
+.size-fill { height: 100%; background: var(--accent); }
+.size-thumb {
+  position: absolute; top: 50%; width: 14px; height: 14px; margin-top: -7px; border-radius: 50%;
+  background: #fff; border: 1px solid rgba(0, 0, 0, 0.15); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35); transition: scale 80ms;
+}
+.size-slider:active .size-thumb { scale: 1.15; }
+.size-slider:focus-visible .size-thumb { box-shadow: 0 0 0 3px var(--accent-ring); }
 
 /* ── top bar: three floating islands ───────────────────── */
 .topbar {
@@ -365,17 +374,32 @@ button.x { width: 30px; min-width: 30px; height: 30px; padding: 0; color: var(--
 .keychip.rec { background: var(--accent); color: var(--accent-text); border-color: transparent; }
 
 /* ── Marking menu ── */
-.marking { position: fixed; z-index: 30; width: 0; height: 0; pointer-events: none; }
-.marking-ring { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); overflow: visible; }
-.marking-ring .ring { fill: color-mix(in srgb, var(--panel-solid) 55%, transparent); stroke: var(--line); stroke-width: 54; }
-.marking-ring .hub { fill: var(--field); stroke: var(--line-strong); }
-.marking-ring .ray { stroke: var(--accent); stroke-width: 3; stroke-linecap: round; }
-.marking-item {
-  position: absolute; left: 0; top: 0; display: flex; flex-direction: column; align-items: center; gap: 3px;
-  padding: 7px 9px; min-width: 66px; border-radius: 12px; background: var(--panel); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur);
-  border: 1px solid var(--line); color: var(--icon); font-size: 11px; box-shadow: var(--shadow-sm); transition: background 80ms, transform 80ms;
+.marking { position: fixed; z-index: 30; width: 0; height: 0; pointer-events: none; animation: marking-in 120ms ease-out; }
+@keyframes marking-in { from { opacity: 0; transform: scale(0.92); } }
+.marking-disc {
+  position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); border-radius: 50%;
+  background: color-mix(in srgb, var(--panel-2) 90%, transparent); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur);
+  -webkit-mask: radial-gradient(circle, transparent 45px, #000 46px); mask: radial-gradient(circle, transparent 45px, #000 46px);
 }
-.marking-item.hot { background: var(--accent); color: var(--accent-text); border-color: transparent; }
+.marking-shadow { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); border-radius: 50%; box-shadow: var(--shadow); }
+.marking-ring .rim { fill: none; stroke: var(--line-strong); }
+.marking-ring { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); overflow: visible; }
+.marking-ring .seg { fill: transparent; transition: fill 90ms; }
+.marking-ring .seg.hot { fill: var(--accent-soft); stroke: var(--accent-ring); stroke-width: 1; }
+.marking-ring .hub { fill: var(--panel-solid); stroke: var(--line-strong); filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.18)); }
+.marking-icon {
+  position: absolute; left: 0; top: 0; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%;
+  color: var(--icon); opacity: 0.85; transition: color 90ms, opacity 90ms;
+}
+/* Scale the glyph, not the positioned box: CSS scale on the box would also scale its translate offset. */
+.marking-icon svg { transition: scale 110ms cubic-bezier(0.3, 1.4, 0.5, 1); }
+.marking-icon.hot svg { scale: 1.28; }
+.marking-icon.cur::after { content: ''; position: absolute; bottom: 2px; width: 4px; height: 4px; border-radius: 50%; background: var(--accent); }
+.marking-icon.hot { color: var(--accent); opacity: 1; }
+.marking-label {
+  position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); width: 84px; text-align: center;
+  font: 600 11.5px/1.2 ui-sans-serif, system-ui; color: var(--text);
+}
 
 /* ── Recording indicator ── */
 .rec-dot { width: 8px; height: 8px; border-radius: 50%; background: #ff5a4f; box-shadow: 0 0 0 3px rgba(255, 90, 79, 0.2); animation: rec 1.6s ease-in-out infinite; }

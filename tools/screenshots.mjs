@@ -28,7 +28,7 @@ const hex = async (h) => { const i = page.locator('.hexrow input').first(); awai
 const set = async (cat, idx = 0, size) => {
   await page.locator('.pal-set').selectOption(cat);
   await page.locator('.pal-grid .tile').nth(idx).click();
-  if (size) await page.evaluate((s) => { const r = document.querySelector('.palette input[type=range]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(r, s); r.dispatchEvent(new Event('input', { bubbles: true })); }, size);
+  if (size) { const b = await page.locator('.palette .size-slider').boundingBox(); await page.mouse.click(b.x + 7 + (size / 1000) * (b.width - 14), b.y + b.height / 2); }
 };
 const cx = 800, cy = 560;
 

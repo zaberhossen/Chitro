@@ -3,13 +3,14 @@
  * Each stamp is a 128² alpha mask; the dab shader rotates and samples it.
  * Index in this list = layer in the stamp texture array.
  */
-export const STAMP_IDS = ['chalk', 'bristle', 'spray', 'flat', 'charcoal', 'watercolor'] as const;
+export const STAMP_IDS = ['chalk', 'bristle', 'spray', 'flat', 'charcoal', 'watercolor', 'chisel', 'splat', 'comb', 'specks'] as const;
 export type TexturedStampId = (typeof STAMP_IDS)[number];
 export type StampId = 'round' | TexturedStampId;
 export const STAMP_SIZE = 128;
 
 export const STAMP_LABELS: Record<StampId, string> = {
   round: 'Round', chalk: 'Chalk', bristle: 'Bristle', spray: 'Spray', flat: 'Flat nib', charcoal: 'Charcoal', watercolor: 'Watercolor',
+  chisel: 'Chisel', splat: 'Ink splat', comb: 'Fine bristles', specks: 'Ink specks',
 };
 
 export function stampIndex(id: StampId): number {
@@ -113,6 +114,63 @@ export function generateStamps(): Uint8Array[] {
           return inside * (body + (1 - body) * rim * 0.75);
         }));
         break;
+      case 'chisel':
+        // Felt chisel tip: a rounded rectangle with a slightly worn rim.
+        out.push(field((x, y) => {
+          const w = 0.92, h = 0.34, rr = 0.06;
+          const qx = Math.abs(x) - (w - rr), qy = Math.abs(y) - (h - rr);
+          const dist = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - rr;
+          const wobble = 0.025 * (noise(x * 9 + 3, y * 9 + 1) - 0.5);
+          return 1 - smooth(-0.03, 0.01, dist + wobble);
+        }));
+        break;
+      case 'splat': {
+        // A few ink drops of very different sizes, each a lumpy disc, plus fine satellites.
+        const m = new Float32Array(S * S);
+        // Drop sizes follow a power law: one or two big drops, many small ones, scattered unevenly.
+        const drops: number[][] = [];
+        for (let k = 0; k < 14; k++) {
+          const a = rand() * Math.PI * 2, d = Math.pow(rand(), 0.7) * 0.75;
+          drops.push([Math.cos(a) * d, Math.sin(a) * d, 0.025 + 0.2 * Math.pow(rand(), 3.5)]);
+        }
+        for (const [cx0, cy0, r0] of drops) {
+          for (let k = 0; k < 9; k++) {
+            const a = rand() * Math.PI * 2, d = rand() * r0 * 0.45;
+            stampDisc(m, S, cx0 + Math.cos(a) * d, cy0 + Math.sin(a) * d, r0 * (0.55 + rand() * 0.35), 1);
+          }
+        }
+        for (let k = 0; k < 30; k++) {
+          const a = rand() * Math.PI * 2, d = Math.sqrt(rand()) * 0.92;
+          stampDisc(m, S, Math.cos(a) * d, Math.sin(a) * d, 0.008 + rand() * 0.022, 1);
+        }
+        out.push(Uint8Array.from(m, (v) => Math.round(Math.min(1, v) * 255)));
+        break;
+      }
+      case 'comb': {
+        // Many fine, evenly spread bristles across a flat brush; with "follow
+        // direction" they drag into parallel hairlines with gaps between them.
+        const m = new Float32Array(S * S);
+        const n = 34;
+        for (let k = 0; k < n; k++) {
+          const by = -0.9 + (1.8 * (k + 0.2 + rand() * 0.6)) / n;
+          if (rand() < 0.12) continue; // the odd missing hair
+          stampDisc(m, S, (rand() * 2 - 1) * 0.06, by, 0.018 + rand() * 0.02, 0.35 + rand() * 0.65);
+        }
+        out.push(Uint8Array.from(m, (v) => Math.round(Math.min(1, v) * 255)));
+        break;
+      }
+      case 'specks': {
+        // Spray of solid ink specks: dense in the middle, thinning outwards, irregular shapes.
+        const m = new Float32Array(S * S);
+        for (let k = 0; k < 170; k++) {
+          const a = rand() * Math.PI * 2, d = Math.pow(rand(), 0.8) * 0.92;
+          const cx0 = Math.cos(a) * d, cy0 = Math.sin(a) * d, r0 = 0.007 + 0.03 * Math.pow(rand(), 2.5);
+          stampDisc(m, S, cx0, cy0, r0, 1);
+          if (r0 > 0.015) stampDisc(m, S, cx0 + (rand() - 0.5) * r0, cy0 + (rand() - 0.5) * r0, r0 * 0.7, 1);
+        }
+        out.push(Uint8Array.from(m, (v) => Math.round(Math.min(1, v) * 255)));
+        break;
+      }
       case 'flat':
         // Calligraphy nib: thin ellipse. Line width depends on stroke direction.
         out.push(field((x, y) => {

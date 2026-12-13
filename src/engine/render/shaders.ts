@@ -57,6 +57,8 @@ uniform float uHardness;
 uniform float uRoundness;
 uniform float uGrain;
 uniform float uGrainScale;
+uniform float uEdgeNoise;    // ragged canvas-space rim, 0..1
+uniform float uSpeckle;      // worn-print holes, 0..1
 uniform float uPxScale;      // device px per document px (for AA width)
 ${GRAIN}
 float brushMask(vec2 uvIn, vec2 rot, float radius, vec2 docPos, float alpha) {
@@ -81,8 +83,23 @@ float brushMask(vec2 uvIn, vec2 rot, float radius, vec2 docPos, float alpha) {
     // Explicit LOD: implicit derivatives are undefined after the early return
     // above, which picked tiny mips and left a blurry halo around the nib.
     // The dab spans 2*radius target px over STAMP_SIZE texels.
-    float lod = max(0.0, log2(${STAMP_SIZE}.0 / max(2.0 * radius, 1.0)));
+    // Biased half a level sharper: textured edges (chisel, splats) stay crisp.
+    float lod = max(0.0, log2(${STAMP_SIZE}.0 / max(2.0 * radius, 1.0)) - 0.5);
     a = textureLod(uStamps, vec3(uv * 0.5 + 0.5, float(uStamp)), lod).r;
+  }
+  if (uEdgeNoise > 0.0) {
+    // Eat into the rim where canvas-space noise is high. Same noise for every
+    // dab, so the union of dabs gets one consistent ragged edge. Thin dabs
+    // (stroke tails) are spared so tapers stay sharp.
+    float n = 0.62 * vnoise(docPos / (2.6 * uGrainScale)) + 0.38 * vnoise(docPos / (0.9 * uGrainScale) + 7.3);
+    float rpx = max(radius * uRoundness * uPxScale, 0.5);
+    float depth = uEdgeNoise * 0.5 * smoothstep(0.3, 0.85, n) * smoothstep(1.5, 6.0, radius * uRoundness);
+    a *= clamp((1.0 - d - depth) * rpx + 0.5, 0.0, 1.0);
+  }
+  if (uSpeckle > 0.0) {
+    float s = 0.55 * vnoise(docPos * 0.42 / uGrainScale + 3.1) + 0.45 * vnoise(docPos * 1.35 / uGrainScale + 19.7);
+    float t = 0.80 - 0.1 * uSpeckle;
+    a *= 1.0 - smoothstep(t, t + 0.03, s);
   }
   if (uGrain > 0.0) {
     float g = paperGrain(docPos / uGrainScale);
@@ -106,12 +123,34 @@ in float vRadius;
 in vec2 vRot;
 uniform vec3 uColor;
 uniform float uAlphaScale;  // extra multiplier (used for predicted dabs)
+uniform int uScreen;        // 0 none, 1 halftone dots, 2 line screen
+uniform float uScreenSize;  // cell size, document px
 out vec4 outColor;
 ${MASK}
 void main() {
+  // Screen cell coordinates, fixed to the canvas at 45°. Derivatives are
+  // taken before any discard so they're well defined.
+  vec2 q = mat2(0.7071, -0.7071, 0.7071, 0.7071) * vDoc / uScreenSize;
+  float px = max(fwidth(q.x), 1e-4);   // one screen pixel, in cells
   float a = brushMask(vUV, vRot, vRadius, vDoc, vAlpha);
   if (a <= 0.0) discard;
   a *= vAlpha * uAlphaScale;
+  // Screened ink: the amount of ink sets the dot (or line) size; each dot is solid ink.
+  if (uScreen == 1) {
+    // Round dots of area a per cell; past 50% the paper shows as round holes
+    // on the offset grid instead (like a printed halftone).
+    vec2 c = fract(q) - 0.5;
+    vec2 h = fract(q + 0.5) - 0.5;
+    float r = sqrt(min(a, 0.5) / 3.14159);
+    float rh = sqrt(max(1.0 - a, 0.0) / 3.14159);
+    float dot = clamp((r - length(c)) / px + 0.5, 0.0, 1.0);
+    float hole = clamp((rh - length(h)) / px + 0.5, 0.0, 1.0);
+    a = a <= 0.5 ? dot : 1.0 - hole;
+  } else if (uScreen == 2) {
+    float d = abs(fract(q.y) - 0.5);
+    a = clamp((a * 0.5 - d) / px + 0.5, 0.0, 1.0);
+  }
+  if (a <= 0.0) discard;
   outColor = vec4(uColor * a, a);
 }`;
 
@@ -340,6 +379,12 @@ float patLevel(vec2 p, float s) {
   float ly = 1.0 - smoothstep(w - 0.5, w + 0.5, d.y);
   return uPattern == 3 ? ly : max(lx, ly);
 }
+/** Selection state at a document point; nothing is selected past the canvas edge. */
+bool selIn(vec2 p) {
+  if (any(lessThan(p, vec2(0.0))) || any(greaterThanEqual(p, uDocSize))) return false;
+  return texture(uSel, p / uDocSize).r >= 0.5;
+}
+
 float pattern(vec2 dp) {
   if (uPattern == 0) return 0.0;
   vec2 p = dp + uPatOrigin;
@@ -405,10 +450,13 @@ void main() {
     C.rgb = mix(C.rgb, uPatColor.rgb, pattern(dp) * uPatColor.a * bare);
   }
   if (uHasSel == 1) {
-    // Marching ants: a ~1.5 px band where the mask crosses 50%, dashed along screen diagonals.
-    float m = texture(uSel, uv).r;
-    float w = fwidth(m);
-    if (w > 1e-4 && abs(m - 0.5) < w * 0.75) {
+    // Marching ants: pixels whose inside/outside state differs from a neighbour one
+    // screen pixel away (both sides of the edge), dashed along screen diagonals.
+    // Neighbour sampling (not fwidth) so edges that fall on a 2x2 quad boundary still show.
+    vec2 ex = (uScreenToDoc * vec3(1.0, 0.0, 0.0)).xy;
+    vec2 ey = (uScreenToDoc * vec3(0.0, 1.0, 0.0)).xy;
+    bool s0 = selIn(dp);
+    if (s0 != selIn(dp + ex) || s0 != selIn(dp - ex) || s0 != selIn(dp + ey) || s0 != selIn(dp - ey)) {
       float dash = mod(floor((sp.x + sp.y) / 5.0 + uAnts), 2.0);
       C = dash < 1.0 ? vec4(0.0, 0.0, 0.0, 1.0) : vec4(1.0);
     }

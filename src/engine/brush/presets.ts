@@ -10,6 +10,7 @@ export const BASE_BRUSH: BrushSettings = {
   speedSize: 0,
   sizeJitter: 0, opacityJitter: 0, angleJitter: 0, scatter: 0, hueJitter: 0, satJitter: 0, valJitter: 0,
   grain: 0, grainScale: 1,
+  screen: 'none', screenSize: 6, screenScale: true, edgeNoise: 0, speckle: 0,
   wetness: 0,
 };
 
@@ -45,6 +46,63 @@ export const BRUSH_PRESETS: BrushPreset[] = [
     size: 16, minSize: 0.04, hardness: 0.92, spacing: 0.03, speedSize: -0.3, roundness: 0.8, followDirection: true,
   }),
   preset('Inks', 'calligraphy', 'Calligraphy', { stamp: 'flat', angle: -40, size: 22, minSize: 0.5, spacing: 0.03 }),
+
+  // ── Ink Studio: print and brush-ink textures. Screens, ragged edges and
+  //    speckle are fixed to the canvas, so overlapping dabs agree and a
+  //    stroke reads as one printed or inked shape.
+  preset('Ink Studio', 'halftone', 'Halftone Marker', {
+    stamp: 'chisel', angle: 35, size: 64, minSize: 0.55, hardness: 1, spacing: 0.03, flow: 0.32,
+    pressureOpacity: true, minOpacity: 0.05, buildup: 'max', screen: 'dots', screenSize: 5.5,
+  }),
+  preset('Ink Studio', 'halftone-fine', 'Fine Screen', {
+    stamp: 'chisel', angle: 35, size: 70, minSize: 0.6, hardness: 1, spacing: 0.03, flow: 0.5,
+    pressureOpacity: true, minOpacity: 0.1, buildup: 'max', screen: 'dots', screenSize: 3.4,
+  }),
+  preset('Ink Studio', 'line-screen', 'Line Screen', {
+    stamp: 'chisel', angle: 35, size: 64, minSize: 0.6, hardness: 1, spacing: 0.03, flow: 0.45,
+    pressureOpacity: true, minOpacity: 0.1, buildup: 'max', screen: 'lines', screenSize: 4.5,
+  }),
+  preset('Ink Studio', 'riso-ink', 'Riso Ink', {
+    size: 30, minSize: 0.05, hardness: 0.96, roundness: 0.72, followDirection: true, spacing: 0.03, speedSize: -0.2,
+    buildup: 'max', speckle: 0.25, edgeNoise: 0.35, grainScale: 0.55,
+  }),
+  preset('Ink Studio', 'bold-brush-pen', 'Bold Brush Pen', {
+    size: 28, minSize: 0.02, hardness: 0.97, roundness: 0.72, followDirection: true, spacing: 0.025, speedSize: -0.25,
+    buildup: 'max', edgeNoise: 0.12,
+  }),
+  preset('Ink Studio', 'sumi', 'Sumi Brush', {
+    size: 36, minSize: 0.02, hardness: 0.98, roundness: 0.8, followDirection: true, spacing: 0.025, speedSize: -0.3,
+    buildup: 'max', edgeNoise: 0.6, grainScale: 1.4, tiltSize: 0.8,
+  }),
+  preset('Ink Studio', 'dry-marker', 'Dry Marker', {
+    size: 28, minSize: 0.4, hardness: 0.9, roundness: 0.8, followDirection: true, spacing: 0.03,
+    pressureOpacity: true, minOpacity: 0.6, buildup: 'max', grain: 0.45, grainScale: 0.8, edgeNoise: 0.45,
+  }),
+  preset('Ink Studio', 'chisel-brush', 'Chisel Brush', {
+    stamp: 'chisel', angle: 40, size: 44, minSize: 0.08, spacing: 0.025, buildup: 'max', edgeNoise: 0.2, tiltAngle: true,
+  }),
+  preset('Ink Studio', 'flat-marker', 'Flat Marker', {
+    stamp: 'chisel', angle: 30, size: 28, minSize: 0.7, spacing: 0.025, buildup: 'max', edgeNoise: 0.05,
+  }),
+  preset('Ink Studio', 'dry-ink', 'Dry Ink', {
+    stamp: 'bristle', followDirection: true, size: 26, minSize: 0.25, spacing: 0.03, pressureOpacity: true, minOpacity: 0.25,
+    buildup: 'max', grain: 0.65, grainScale: 0.6,
+  }),
+  preset('Ink Studio', 'ink-wash', 'Ink Wash', {
+    stamp: 'chisel', angle: 35, size: 72, minSize: 0.9, spacing: 0.03, flow: 1, buildup: 'max',
+    pressureOpacity: true, minOpacity: 0.12, grain: 0.12, grainScale: 1.5, edgeNoise: 0.08,
+  }),
+  preset('Ink Studio', 'hairline-flat', 'Hairline Flat', {
+    stamp: 'comb', followDirection: true, size: 72, minSize: 0.9, spacing: 0.02, flow: 0.3, buildup: 'over',
+    pressureOpacity: true, minOpacity: 0.3,
+  }),
+  preset('Ink Studio', 'ink-splatter', 'Ink Splatter', {
+    stamp: 'splat', size: 90, minSize: 0.4, spacing: 1.5, scatter: 1.6, sizeJitter: 0.6, angleJitter: 1,
+  }),
+  preset('Ink Studio', 'ink-spray', 'Ink Spray', {
+    stamp: 'specks', size: 140, pressureSize: false, spacing: 0.4, scatter: 0.35, sizeJitter: 0.35, angleJitter: 1,
+    buildup: 'max', flow: 1, pressureOpacity: true, minOpacity: 0.6,
+  }),
 
   // ── Markers: opacity cap + MAX = even, streak-free fills that darken only on a second pass.
   preset('Markers', 'marker', 'Felt Marker', { size: 26, minSize: 0.75, opacity: 0.55, hardness: 0.85, buildup: 'max' }),
@@ -135,4 +193,4 @@ export const ERASER_PRESETS: BrushPreset[] = [
   }),
 ];
 
-export const CATEGORY_ORDER: BrushCategory[] = ['Pencils', 'Inks', 'Markers', 'Paint', 'Airbrush', 'Texture', 'Blend', 'Erasers', 'Custom'];
+export const CATEGORY_ORDER: BrushCategory[] = ['Pencils', 'Inks', 'Ink Studio', 'Markers', 'Paint', 'Airbrush', 'Texture', 'Blend', 'Erasers', 'Custom'];

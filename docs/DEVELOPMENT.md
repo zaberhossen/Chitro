@@ -53,3 +53,12 @@ How each phase was built, in order. The [README](../README.md) has the overview;
 - **Patterns**: dots, grid (every 4th line stronger) and ruled lines, drawn in the composite shader at a constant on-screen thickness. When zoomed out they step to every 4th line or dot and cross-fade. They show on bare paper, fade under paint, and are never exported.
 - **UI**: three floating toolbar islands, glass panels, light and dark themes that follow the system (or are picked in the menu), and the performance HUD hidden by default (Menu → Performance HUD).
 - **Name**: Graphite → Chitro. Saved sketches and settings carry over (same storage keys), and `.graphite` project files still open.
+
+## Ink Studio brushes
+- Four new brush settings, all in canvas space so overlapping dabs agree:
+  - **print screen**: halftone dots or line screen. The dab's ink amount sets the dot area, round dots up to 50% and round paper holes past it, anti-aliased per pixel.
+  - **ragged edge**: noise erodes the dab rim. Thin dabs are spared, so tapers stay sharp.
+  - **worn speckle**: small paper-white holes.
+  - screen size.
+- New procedural stamps: chisel tip, ink splat (power-law drop sizes), fine bristles, ink specks. Stamp sampling is biased half a mip level sharper.
+- 14 presets in the "Ink Studio" set. They are our own settings and textures, tuned against a reference sheet of ink-brush strokes. `tools/ink-sheet.mjs` redraws the sample sheet.

@@ -1,4 +1,4 @@
-import type { BrushEngine, BrushSettings, RGB } from '../brush/types';
+import { screenCell, type BrushEngine, type BrushSettings, type RGB } from '../brush/types';
 import { STAMP_SIZE, generateStamps, stampIndex } from '../brush/stamps';
 import { TILE, type Layer, blendIndex } from '../document/Document';
 import { type Affine, multiply, toMat3 } from '../math/affine';
@@ -271,6 +271,8 @@ export class Renderer {
     gl.uniform1f(u.uRoundness, Math.max(0.05, Math.min(1, b.roundness)));
     gl.uniform1f(u.uGrain, b.grain);
     gl.uniform1f(u.uGrainScale, Math.max(0.1, b.grainScale));
+    gl.uniform1f(u.uEdgeNoise ?? null, b.edgeNoise ?? 0);
+    gl.uniform1f(u.uSpeckle ?? null, b.speckle ?? 0);
     gl.uniform1f(u.uPxScale, pxScale);
     gl.uniform1i(u.uStamp, stampIndex(b.stamp));
     gl.uniform1i(u.uStamps, 2);
@@ -284,6 +286,9 @@ export class Renderer {
     this.setMaskUniforms(this.dabProg, style.brush, docToClip, pxScale);
     gl.uniform3fv(this.dabProg.u.uColor, style.color);
     gl.uniform1f(this.dabProg.u.uAlphaScale, alphaScale);
+    const scr = style.brush.screen ?? 'none';
+    gl.uniform1i(this.dabProg.u.uScreen ?? null, scr === 'dots' ? 1 : scr === 'lines' ? 2 : 0);
+    gl.uniform1f(this.dabProg.u.uScreenSize ?? null, screenCell(style.brush));
   }
 
   /**
@@ -457,9 +462,12 @@ export class Renderer {
     // pen-up (mipmapped layer), and faded as you zoomed out. -0.75 keeps the
     // committed line close to the live one, with only a little more shimmer.
     gl.uniform1f(p.u.uLodBias ?? null, exportMode ? 0 : -0.75);
-    const layerSampler = zoomDevice >= 2 ? this.sNearest : zoomDevice < 0.99 ? this.sMip : this.sLinear;
+    // Zoomed in: smooth (bilinear) up to 8 device px per document px so curves and
+    // halftone dots stay round; past that, hard pixels for pixel-level editing.
+    const PIXEL_ZOOM = 8;
+    const layerSampler = zoomDevice >= PIXEL_ZOOM ? this.sNearest : zoomDevice < 0.99 ? this.sMip : this.sLinear;
     const activeSampler = st.activeLive && layerSampler === this.sMip ? this.sLinear : layerSampler;
-    const strokeSampler = zoomDevice >= 2 ? this.sNearest : this.sLinear;
+    const strokeSampler = zoomDevice >= PIXEL_ZOOM ? this.sNearest : this.sLinear;
     const bind = (unit: number, name: string, tex: WebGLTexture, sampler: WebGLSampler) => {
       gl.activeTexture(gl.TEXTURE0 + unit);
       gl.bindTexture(gl.TEXTURE_2D, tex);

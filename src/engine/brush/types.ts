@@ -78,8 +78,21 @@ export interface BrushSettings {
   // ── texture ──
   /** Paper grain strength 0..1 (canvas-space noise, so overlapping dabs agree). */
   grain: number;
-  /** Grain feature size multiplier (0.25..4). */
+  /** Grain feature size multiplier (0.25..4). Also scales edge noise and speckle. */
   grainScale: number;
+  /**
+   * Print screen, fixed to the canvas: the dab's strength becomes dot (or
+   * line) size, so light pressure gives small dots and full pressure solid ink.
+   */
+  screen: 'none' | 'dots' | 'lines';
+  /** Screen cell size in document px (at a 64 px brush when `screenScale` is on). */
+  screenSize: number;
+  /** Scale the screen cell with brush size, so bigger brushes print bigger dots. */
+  screenScale: boolean;
+  /** Ragged, canvas-space edge (0..1): ink catching paper fibres. */
+  edgeNoise: number;
+  /** Worn print: small paper-white holes in the ink (0..1). */
+  speckle: number;
 
   // ── wet media (engine = 'wet') ──
   /** How much of the paint under the brush gets picked up and mixed in (0..1). */
@@ -95,7 +108,7 @@ export interface BrushPreset {
   custom?: boolean;
 }
 
-export type BrushCategory = 'Pencils' | 'Inks' | 'Markers' | 'Paint' | 'Airbrush' | 'Texture' | 'Blend' | 'Erasers' | 'Custom';
+export type BrushCategory = 'Pencils' | 'Inks' | 'Ink Studio' | 'Markers' | 'Paint' | 'Airbrush' | 'Texture' | 'Blend' | 'Erasers' | 'Custom';
 
 export type ToolId = 'brush' | 'eraser' | 'eyedropper' | 'select' | 'transform' | 'fill' | 'shape' | 'text';
 
@@ -113,4 +126,14 @@ export interface DocSample {
   tilt?: number;
   /** Direction the pen leans, in document-space radians. */
   azimuth?: number;
+}
+
+/** Brush size at which `screenSize` is the literal cell size (when `screenScale` is on). */
+export const SCREEN_REF_SIZE = 64;
+
+/** Effective screen cell size in document px. */
+export function screenCell(b: Pick<BrushSettings, 'screenSize' | 'screenScale' | 'size'>): number {
+  const s = b.screenSize ?? 6;
+  // Scaled screens keep a 3 px floor so small brushes still print visible dots.
+  return b.screenScale === false ? Math.max(2, s) : Math.max(3, (s * b.size) / SCREEN_REF_SIZE);
 }

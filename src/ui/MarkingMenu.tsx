@@ -5,7 +5,9 @@ import { useApp } from './store';
 
 /** Clockwise from the top. Direction (not distance) picks the item, so a quick flick works. */
 const ITEMS = ['brush', 'eraser', 'eyedropper', 'fill', 'select', 'transform', 'undo', 'redo'];
-const R = 88;
+const RO = 116; // ring outer radius
+const RI = 46;  // ring inner radius (hub)
+const RM = (RO + RI + 4) / 2; // icon radius
 const DEAD = 22;
 
 /**
@@ -14,6 +16,7 @@ const DEAD = 22;
  */
 export function MarkingMenu() {
   const m = useApp((s) => s.marking);
+  const tool = useApp((s) => s.tool);
   const [hot, setHot] = useState(-1);
   const hotRef = useRef(-1);
   const opened = useRef(0);
@@ -65,29 +68,44 @@ export function MarkingMenu() {
   }, [m]);
 
   if (!m) return null;
-  const x = Math.min(innerWidth - R - 40, Math.max(R + 40, m.x));
-  const y = Math.min(innerHeight - R - 40, Math.max(R + 40, m.y));
+  const x = Math.min(innerWidth - RO - 16, Math.max(RO + 16, m.x));
+  const y = Math.min(innerHeight - RO - 16, Math.max(RO + 16, m.y));
+  const n = ITEMS.length;
+  const step = (2 * Math.PI) / n;
+  const hotAct = hot >= 0 ? ACTION_BY_ID.get(ITEMS[hot]) : undefined;
+  const S = RO * 2 + 8;
   return (
     <div className="marking" style={{ left: x, top: y }}>
-      <svg className="marking-ring" width={R * 2 + 80} height={R * 2 + 80} viewBox={`${-R - 40} ${-R - 40} ${R * 2 + 80} ${R * 2 + 80}`}>
-        <circle r={R} className="ring" />
-        <circle r={DEAD} className="hub" />
-        {hot >= 0 && (() => {
-          const a = (hot * 2 * Math.PI) / ITEMS.length;
-          return <line x1={0} y1={0} x2={Math.sin(a) * (R - 22)} y2={-Math.cos(a) * (R - 22)} className="ray" />;
-        })()}
+      <div className="marking-shadow" style={{ width: RO * 2, height: RO * 2 }} />
+      <div className="marking-disc" style={{ width: RO * 2, height: RO * 2 }} />
+      <svg className="marking-ring" width={S} height={S} viewBox={`${-S / 2} ${-S / 2} ${S} ${S}`}>
+        {ITEMS.map((id, i) => (
+          <path key={id} d={wedge(i * step, step)} className={`seg ${hot === i ? 'hot' : ''}`} />
+        ))}
+        <circle r={RO - 0.5} className="rim" />
+        <circle r={RI} className="hub" />
       </svg>
       {ITEMS.map((id, i) => {
-        const a = (i * 2 * Math.PI) / ITEMS.length;
+        const a = i * step;
         const act = ACTION_BY_ID.get(id)!;
         return (
-          <div key={id} className={`marking-item ${hot === i ? 'hot' : ''}`}
-            style={{ transform: `translate(${Math.sin(a) * R}px, ${-Math.cos(a) * R}px) translate(-50%, -50%)` }}>
-            {act.icon && <Icon name={act.icon} size={20} />}
-            <span>{act.label}</span>
+          <div key={id} className={`marking-icon ${hot === i ? 'hot' : ''} ${id === tool ? 'cur' : ''}`}
+            style={{ transform: `translate(${Math.sin(a) * RM}px, ${-Math.cos(a) * RM}px) translate(-50%, -50%)` }}>
+            {act.icon && <Icon name={act.icon} size={22} />}
           </div>
         );
       })}
+      <div className="marking-label">{hotAct ? hotAct.label : ''}</div>
     </div>
   );
+}
+
+/** Annular sector centred on angle `a` (0 = up, clockwise), with a small gap between sectors. */
+function wedge(a: number, step: number): string {
+  const gap = 0.035;
+  const a0 = a - step / 2 + gap, a1 = a + step / 2 - gap;
+  const g = 0.035 * (RO / RI); // keep the gap roughly constant in px on the inner edge
+  const b0 = a - step / 2 + g, b1 = a + step / 2 - g;
+  const p = (r: number, t: number) => `${(Math.sin(t) * r).toFixed(2)} ${(-Math.cos(t) * r).toFixed(2)}`;
+  return `M${p(RO, a0)} A${RO} ${RO} 0 0 1 ${p(RO, a1)} L${p(RI + 4, b1)} A${RI + 4} ${RI + 4} 0 0 0 ${p(RI + 4, b0)} Z`;
 }

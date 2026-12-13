@@ -26,6 +26,7 @@
 - **Dot, grid and ruled-line backgrounds.** These are drawing guides with adjustable spacing. They stay crisp at any zoom and never end up in exports.
 - **Light and dark themes.** They follow the system setting, or you can pick one. The toolbar islands and panels float over the canvas.
 - **Brushes for pen tablets.** About 31 presets: pencils with paper grain, inks, markers, watercolour, airbrush, smudge, blur and dodge/burn. Pressure, tilt and speed dynamics, a full brush editor, and import/export of brush sets.
+- **Ink Studio brushes.** 14 print and brush-ink textures: halftone and line screens (pressure sets the dot size), riso ink with worn speckle, sumi and brush pens with ragged edges, chisel and flat markers, dry ink, ink wash, hairline flat, splatter and spray. Screens and edges are fixed to the canvas, so overlapping strokes read as one print.
 - **Layers.** 17 blend modes, opacity, alpha lock, merge and flatten. Per-frame cost stays the same with 2 layers or 200.
 - **Drawing aids.** Symmetry (including radial), ruler, ellipse, French curves, 1/2/3-point perspective, Steady Stroke and Predictive Stroke (rough lines and circles snap clean).
 - **Selection and editing.** Rectangle, ellipse, lasso, polygon and magic wand. Transform with perspective distort, flood fill (Rust → WebAssembly), gradients, shapes and text.
@@ -33,6 +34,10 @@
 - **Your work is safe.** Autosave to the browser, a sketch gallery, and crash recovery. Time-lapse recording is exported as WebM.
 - **Workspace.** A marking menu (hold <kbd>Q</kbd>), rebindable shortcuts (so you can map your tablet's ExpressKeys), touch gestures, full screen, and <kbd>Tab</kbd> to hide the UI.
 - **Installable PWA.** Works offline and opens `.psd` / `.chitro` files from your desktop.
+
+<p align="center">
+  <img src="docs/ink-studio.png" width="80%" alt="The Ink Studio brush set: halftone, fine screen, line screen, riso ink, bold brush pen, sumi brush, dry marker, chisel brush, flat marker, dry ink, ink wash, hairline flat, ink splatter and ink spray">
+</p>
 
 ## Quick start
 
@@ -93,6 +98,7 @@ node tools/smoke-infinite.mjs <dev-url>     # infinite canvas, patterns, themes
 node tools/smoke-phase4.mjs <dev-url>       # export/re-open every format, size, crop, marking menu, time-lapse
 node tools/bench.mjs <dev-url>              # performance budgets
 node tools/screenshots.mjs <dev-url>        # regenerate the README screenshots
+node tools/ink-sheet.mjs <dev-url>          # Ink Studio sample sheet (docs/ink-studio.png)
 node tools/make-icons.mjs                   # render public/icon.svg to the PWA icons
 pnpm build:wasm                             # rebuild the Rust flood fill (needs wasm-pack)
 ```
