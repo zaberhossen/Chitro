@@ -1,7 +1,7 @@
 // Offline support. The build writes precache.json (every emitted file); we
 // cache those on install, serve assets cache-first (they're content-hashed)
 // and the page network-first, so updates arrive when online.
-const VERSION = 'v3';
+const VERSION = 'v4';
 const CACHE = `chitro-${VERSION}`;
 
 self.addEventListener('install', (e) => {

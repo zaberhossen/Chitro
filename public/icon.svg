@@ -19,11 +19,19 @@
     <rect width="512" height="512" fill="url(#glow)"/>
     <rect width="512" height="512" fill="url(#dots)"/>
   </g>
-  <!-- brush stroke: thin entry, full body, loop -->
-  <path d="M104 366 C 150 300, 196 238, 252 238 C 318 238, 318 330, 262 330 C 214 330, 236 214, 330 168 C 356 155, 380 150, 398 152"
-        fill="none" stroke="#000" stroke-opacity="0.18" stroke-width="40" stroke-linecap="round" stroke-linejoin="round" transform="translate(0 8)"/>
-  <path d="M104 366 C 150 300, 196 238, 252 238 C 318 238, 318 330, 262 330 C 214 330, 236 214, 330 168 C 356 155, 380 150, 398 152"
-        fill="none" stroke="#fffaf3" stroke-width="38" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="402" cy="150" r="30" fill="#ff8a65"/>
-  <circle cx="394" cy="141" r="9" fill="#ffffff" fill-opacity="0.55"/>
+  <!-- the Bangla letter cha (চ) as a brush stroke: headline, then stem and bowl -->
+  <g transform="translate(6 -14)">
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="38">
+    <g stroke="#000" stroke-opacity="0.18" transform="translate(0 8)">
+      <path d="M112 148 L362 148"/>
+      <path d="M186 168 L186 352 C186 392, 214 404, 252 396 C 316 382, 360 350, 356 304 C 352 262, 300 252, 190 236"/>
+    </g>
+    <g stroke="#fffaf3">
+      <path d="M112 148 L362 148"/>
+      <path d="M186 168 L186 352 C186 392, 214 404, 252 396 C 316 382, 360 350, 356 304 C 352 262, 300 252, 190 236"/>
+    </g>
+  </g>
+  <circle cx="392" cy="148" r="30" fill="#ff8a65"/>
+  <circle cx="384" cy="139" r="9" fill="#ffffff" fill-opacity="0.55"/>
+  </g>
 </svg>
