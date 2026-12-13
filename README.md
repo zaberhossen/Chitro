@@ -10,6 +10,10 @@
 </p>
 
 <p align="center">
+  <a href="https://zaberhossen.github.io/Chitro/"><b>Open the live demo →</b></a>
+</p>
+
+<p align="center">
   <img src="docs/screenshot-dark.png" alt="Chitro in dark mode: an infinite canvas with a dot pattern, a brush palette, colour wheel and layers">
 </p>
 
