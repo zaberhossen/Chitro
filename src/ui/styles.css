@@ -256,6 +256,9 @@ select option { background: var(--panel-solid); color: var(--text); }
 .layer { display: flex; align-items: center; gap: 8px; padding: 5px; border-radius: var(--r-md); cursor: default; position: relative; border: 1px solid transparent; }
 .layer:hover { background: var(--hover); }
 .layer.on { background: var(--accent-soft); border-color: var(--accent-ring); }
+.layer.sel { background: var(--accent-soft); }
+.multisel { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 2px 2px 2px 6px; font-size: 11.5px; color: var(--dim); }
+.multisel .txt { height: 26px; padding: 0 10px; font-size: 11.5px; }
 .layer.dragging { opacity: 0.45; }
 .layer.drop-before::before, .layer.drop-after::after { content: ''; position: absolute; left: 4px; right: 4px; height: 2px; background: var(--accent); border-radius: 1px; }
 .layer.drop-before::before { top: -2px; }
@@ -274,18 +277,49 @@ select option { background: var(--panel-solid); color: var(--text); }
 .paperthumb { cursor: pointer; position: relative; }
 .paperthumb input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 
-/* ── pucks ─────────────────────────────────────────────── */
-.pucks { position: absolute; z-index: 2; display: flex; align-items: center; gap: 10px; user-select: none; }
-.puck { width: 54px; height: 54px; border-radius: 50%; touch-action: none; cursor: grab; display: flex; align-items: center; justify-content: center;
-  box-shadow: var(--shadow), inset 0 0 0 3px var(--panel-solid); border: 1px solid var(--line-strong); }
-.puck:active { cursor: grabbing; transform: scale(0.97); }
-.brushpuck { background: var(--panel); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); }
-.brushpuck i { display: block; border-radius: 50%; background: var(--text); }
-.grip { width: 8px; height: 30px; border-radius: 4px; cursor: move; touch-action: none;
-  background: repeating-linear-gradient(to bottom, var(--line-strong) 0 2px, transparent 2px 5px); }
-.puckreadout { position: absolute; bottom: 64px; left: 18px; white-space: nowrap; background: var(--panel-solid); border: 1px solid var(--line);
-  padding: 4px 9px; border-radius: var(--r-sm); font: 11px ui-monospace, Menlo, monospace; pointer-events: none; box-shadow: var(--shadow-sm); }
-.puckpicker { position: absolute; bottom: 66px; left: 70px; width: 224px; padding: 12px; }
+/* ── tool wheel ────────────────────────────────────────── */
+.toolwheel { position: absolute; z-index: 2; user-select: none; -webkit-user-select: none; touch-action: none; }
+.tw-disc {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); border-radius: 50%;
+  background: var(--panel); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); box-shadow: var(--shadow);
+}
+.tw-svg { position: absolute; inset: 0; overflow: visible; }
+.tw-rim { fill: transparent; stroke: var(--line-strong); cursor: grab; }
+.tw-rim:active { cursor: grabbing; }
+.tw-divider { fill: color-mix(in srgb, var(--panel-2) 70%, transparent); stroke: var(--line); pointer-events: none; }
+.tw-dial { cursor: grab; }
+.tw-dial:active { cursor: grabbing; }
+.tw-dial-hit { fill: transparent; }
+.tw-dial:hover .tw-dial-hit { fill: var(--hover); }
+.tw-dial-track { fill: none; stroke: var(--line-strong); stroke-width: 6; stroke-linecap: round; }
+.tw-dial-fill { fill: none; stroke: var(--accent); stroke-width: 6; stroke-linecap: round; }
+.tw-dial-knob { fill: #fff; stroke: var(--accent); stroke-width: 2; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.3)); }
+.tw-dial:active .tw-dial-knob { r: 7.5; }
+.tw-dial-label { font: 700 7.5px ui-sans-serif, system-ui; letter-spacing: 0.1em; fill: var(--dim); pointer-events: none; }
+.tw-dial:hover .tw-dial-label { fill: var(--text); }
+.tw-color-ring { fill: var(--panel-solid); stroke: var(--line-strong); filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.22)); pointer-events: none; }
+.tw-color { cursor: pointer; stroke: color-mix(in srgb, var(--text) 22%, transparent); stroke-width: 1.5; }
+.tw-slot {
+  position: absolute; padding: 0; border-radius: 50%; display: grid; place-items: center; overflow: visible;
+  background: var(--field); border: 1px solid var(--line); color: var(--text); cursor: pointer; transition: transform 110ms cubic-bezier(0.3, 1.4, 0.5, 1), background 90ms;
+}
+.tw-slot .dabpreview { width: 26px; height: 13px; }
+.tw-slot:hover { background: var(--field-hover); transform: scale(1.12); }
+.tw-slot.on { background: var(--accent-soft); border-color: var(--accent-ring); box-shadow: 0 0 0 2px var(--accent-ring); }
+.tw-slot.empty { border-style: dashed; background: transparent; cursor: default; }
+.tw-slot.empty:hover { transform: none; }
+.tw-pin { position: absolute; top: -2px; right: -2px; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); border: 2px solid var(--panel-solid); }
+.tw-mini {
+  position: absolute; width: 30px; height: 30px; padding: 0; border-radius: 50%; display: grid; place-items: center;
+  background: var(--panel); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); border: 1px solid var(--line); box-shadow: var(--shadow-sm); color: var(--icon);
+}
+.tw-mini:hover { color: var(--text); background: var(--panel-solid); }
+.tw-readout {
+  position: absolute; left: 50%; transform: translateX(-50%); white-space: nowrap; background: var(--panel-solid); border: 1px solid var(--line);
+  padding: 4px 10px; border-radius: 999px; font: 600 11px ui-sans-serif, system-ui; color: var(--text); pointer-events: none; box-shadow: var(--shadow-sm);
+}
+.tw-picker { position: absolute; left: 50%; transform: translateX(-50%); width: 224px; padding: 12px; }
+
 .colorpicker { display: flex; flex-direction: column; gap: 8px; }
 .colorpicker .sv { position: relative; height: 130px; border-radius: var(--r-md); cursor: crosshair; touch-action: none; }
 .colorpicker .hue { position: relative; height: 14px; border-radius: 7px; cursor: ew-resize; touch-action: none;

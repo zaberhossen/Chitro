@@ -20,7 +20,7 @@ import { Guides, type Snapper } from './tools/Guides';
 import { ShapeTool } from './tools/ShapeTool';
 import { TextTool } from './tools/TextTool';
 import { pointsBBox, rasterize } from './tools/SelectionMask';
-import type { M3 } from './math/homography';
+import { type M3, apply3, inv3 } from './math/homography';
 import { FillClient, maskBounds } from './fill/FillClient';
 import type { ToolHandler } from './tools/types';
 import { TILE } from './document/Document';
@@ -73,7 +73,7 @@ export interface EngineEvents {
   stats: EngineStats;
   error: string;
   /** Layer stack, bottom → top. */
-  layers: { layers: LayerInfo[]; activeId: string; paper: { color: RGB; visible: boolean } };
+  layers: { layers: LayerInfo[]; activeId: string; selectedIds: string[]; paper: { color: RGB; visible: boolean } };
   /** Something the user should know (e.g. "layer is hidden"). */
   notice: string;
   /** The document changed in a way worth saving. */
@@ -179,7 +179,13 @@ export class Engine {
   private preview: Rect | null = null;
   private busy = false;
   /** Transform in progress: pixels lifted from `src`, drawn into the stroke buffer inside `dest`. */
-  private xf: { layer: Layer; src: Rect; dest: Rect | null } | null = null;
+  private xf: { layer: Layer; src: Rect; dest: Rect | null; inv: M3 | null; group: Layer[] | null } | null = null;
+  /** Multi-layer transform: these layers (bottom → top) are flattened into the active texture. */
+  private xfGroup: Layer[] | null = null;
+  /** Layers picked in the layer panel (always includes the active one). */
+  private layerSel = new Set<string>();
+  /** The active layer when `layerSel` was made: if the active layer changes any other way, the multi-selection lapses. */
+  private layerSelFor = '';
   readonly guides: Guides;
   private guideDrag: { pointerId: number; fn: (p: [number, number]) => void } | null = null;
   /** The current stroke follows a ruler / ellipse / curve / perspective line. */
@@ -447,10 +453,53 @@ export class Engine {
   }
 
   setActiveLayer(id: string) {
-    if (this.stroke || id === this.doc.activeId || !this.doc.byId(id)) return;
+    if (this.stroke || !this.doc.byId(id)) return;
+    if (id === this.doc.activeId) {
+      if (this.layerSel.size > 1) { this.layerSel.clear(); this.emitLayers(); }
+      return;
+    }
     if (this.xf) this.xfTool.finish(true);
+    this.layerSel.clear();
     this.doc.activeId = id;
     this.structureChanged(false);
+  }
+
+  /** Selected layers, bottom → top (the active layer is always one of them). */
+  get selectedLayers(): Layer[] {
+    const multi = this.layerSelFor === this.doc.activeId;
+    return this.doc.layers.filter((l) => l.id === this.doc.activeId || (multi && this.layerSel.has(l.id)));
+  }
+
+  /**
+   * Add or remove a layer from the multi-selection (⌘/Ctrl-click). An added
+   * layer becomes active; removing the active one hands that to the top remaining one.
+   */
+  toggleLayerSelected(id: string) {
+    if (this.stroke || !this.doc.byId(id)) return;
+    if (this.xf) this.xfTool.finish(true);
+    const sel = new Set(this.selectedLayers.map((l) => l.id));
+    if (sel.has(id)) {
+      if (sel.size === 1) return;
+      sel.delete(id);
+      if (id === this.doc.activeId) this.doc.activeId = this.doc.layers.filter((l) => sel.has(l.id)).at(-1)!.id;
+    } else {
+      sel.add(id);
+      this.doc.activeId = id;
+    }
+    this.layerSel = sel;
+    this.layerSelFor = this.doc.activeId;
+    this.structureChanged(false);
+  }
+
+  /** Select every layer between the active one and `id` (Shift-click). */
+  selectLayerRange(id: string) {
+    if (this.stroke || !this.doc.byId(id)) return;
+    if (this.xf) this.xfTool.finish(true);
+    const a = this.doc.activeIndex, b = this.doc.indexOf(id);
+    const [i0, i1] = a < b ? [a, b] : [b, a];
+    this.layerSel = new Set(this.doc.layers.slice(i0, i1 + 1).map((l) => l.id));
+    this.layerSelFor = this.doc.activeId;
+    this.emitLayers();
   }
 
   addLayer(): Layer {
@@ -819,6 +868,8 @@ export class Engine {
     const l = this.doc.active;
     const back = (msg: string) => { this.emit('notice', msg); this.emit('tool', 'brush'); return null; };
     if (!l || this.stroke || this.xf) return null;
+    const group = this.selectedLayers.filter((x) => x.visible);
+    if (group.length > 1) return this.transformBeginGroup(group, back);
     if (l.locked) return back(`“${l.name}” is locked.`);
     if (!l.visible) return back('This layer is hidden.');
     const r0 = this.selection.bounds ?? this.layerBounds(l);
@@ -836,7 +887,42 @@ export class Engine {
     const r = { x: r0.x + x0, y: r0.y + y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
     R.liftFloat(r);
     R.hasSelection = false; // the box replaces the ants while transforming
-    this.xf = { layer: l, src: r, dest: null };
+    this.xf = { layer: l, src: r, dest: null, inv: null, group: null };
+    this.requestRender();
+    return r;
+  }
+
+  /** Lift several layers at once: they preview as one flattened group and commit layer by layer. */
+  private async transformBeginGroup(group: Layer[], back: (msg: string) => null): Promise<Rect | null> {
+    const locked = group.find((x) => x.locked);
+    if (locked) return back(`“${locked.name}” is locked.`);
+    let r0: Rect | null = null;
+    for (const x of group) r0 = unionRect(r0, this.layerBounds(x));
+    if (this.selection.bounds) r0 = r0 && intersectRect(r0, this.selection.bounds);
+    if (!r0) return back('Nothing to transform on these layers.');
+    const R = this.renderer;
+    this.xfGroup = group;
+    this.cachesDirty = true;
+    this.ensureCaches();
+    const px = await R.readRegion(R.extractSelected(r0), r0);
+    if (this.tool !== 'transform' || this.xf || this.xfGroup !== group) {
+      if (this.xfGroup === group && !this.xf) { this.xfGroup = null; this.cachesDirty = true; this.requestRender(); }
+      return null;
+    }
+    let x0 = r0.w, y0 = r0.h, x1 = -1, y1 = -1;
+    for (let y = 0; y < r0.h; y++) for (let x = 0; x < r0.w; x++) {
+      if (px[(y * r0.w + x) * 4 + 3]) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; y1 = y; }
+    }
+    if (x1 < 0) {
+      this.xfGroup = null;
+      this.cachesDirty = true;
+      this.requestRender();
+      return back('Nothing to transform here.');
+    }
+    const r = { x: r0.x + x0, y: r0.y + y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+    R.liftFloat(r);
+    R.hasSelection = false;
+    this.xf = { layer: group[group.length - 1], src: r, dest: null, inv: null, group };
     this.requestRender();
     return r;
   }
@@ -846,12 +932,14 @@ export class Engine {
     if (!this.xf) return;
     this.renderer.drawFloat(inv, dest, this.xf.dest);
     this.xf.dest = dest;
+    this.xf.inv = inv;
     this.requestRender();
   }
 
   transformEnd(commit: boolean) {
     const xf = this.xf;
     if (!xf) return;
+    if (xf.group) return this.transformEndGroup(xf as typeof xf & { group: Layer[] }, commit);
     this.xf = null;
     const R = this.renderer;
     if (commit && xf.dest) {
@@ -873,6 +961,58 @@ export class Engine {
       R.setSelection(this.selection.data);
     }
     R.dropFloat();
+    this.emit('tool', 'brush');
+    this.requestRender();
+  }
+
+  /**
+   * Finish a group transform. Commit replays the same transform on each layer
+   * on its own (so blend modes and opacity stay per layer) and records one undo step.
+   */
+  private transformEndGroup(xf: { src: Rect; dest: Rect | null; inv: M3 | null; group: Layer[] }, commit: boolean) {
+    this.xf = null;
+    const R = this.renderer;
+    if (xf.dest) R.clearStroke(xf.dest);
+    R.dropFloat();
+    if (commit && xf.dest && xf.inv) {
+      const fwd = inv3(xf.inv); // float px → document px
+      const sel = this.selection.bounds !== null;
+      const edits: { l: Layer; changes: TileChange[] }[] = [];
+      for (const l of xf.group) {
+        const part = intersectRect(xf.src, this.layerBounds(l));
+        if (!part) continue;
+        // Where this layer's pixels land: its part of the box, transformed.
+        const pts = [[part.x, part.y], [part.x + part.w, part.y], [part.x + part.w, part.y + part.h], [part.x, part.y + part.h]]
+          .map(([x, y]) => apply3(fwd, x - xf.src.x, y - xf.src.y));
+        const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+        const dest = intersectRect(xf.dest, this.clampRect(Math.floor(Math.min(...xs)) - 1, Math.floor(Math.min(...ys)) - 1, Math.ceil(Math.max(...xs)) + 1, Math.ceil(Math.max(...ys)) + 1));
+        R.loadLayerIntoActive(l, this.doc);
+        R.hasSelection = sel;
+        R.liftFloat(xf.src);
+        R.hasSelection = false;
+        if (dest) {
+          R.drawFloat(xf.inv, dest, null);
+          R.commitStroke(dest, 'paint', 1, false);
+        }
+        R.dropFloat();
+        const all = unionRect(part, dest)!;
+        const changes: TileChange[] = [];
+        for (const key of this.doc.tilesInRect(all.x, all.y, all.w, all.h)) {
+          const [tx, ty] = this.doc.tileXY(key);
+          changes.push({ key, before: l.tiles.get(key) ?? null, after: { uid: this.doc.nextUid(), slice: R.writeBackTile(tx, ty) } });
+        }
+        if (changes.length) edits.push({ l, changes });
+      }
+      this.xfGroup = null;
+      this.cachesDirty = true; // the active texture holds the last layer worked on
+      if (edits.length) this.pushTileEdits(edits);
+      this.selection.clear();
+      this.selectionChanged();
+    } else {
+      this.xfGroup = null;
+      this.cachesDirty = true;
+      R.setSelection(this.selection.data);
+    }
     this.emit('tool', 'brush');
     this.requestRender();
   }
@@ -993,34 +1133,42 @@ export class Engine {
    * reference to both versions of every tile; the layer map holds the current one.
    */
   private pushTileEdit(l: Layer, changes: TileChange[]) {
+    this.pushTileEdits([{ l, changes }]);
+  }
+
+  /** Same as pushTileEdit, for several layers in one undo step. */
+  private pushTileEdits(edits: { l: Layer; changes: TileChange[] }[]) {
     const atlas = this.renderer.atlas;
-    for (const c of changes) {
+    const each = (fn: (c: TileChange) => void) => { for (const e of edits) for (const c of e.changes) fn(c); };
+    each((c) => {
       if (c.before) atlas.retain(c.before.slice);
       if (c.after) atlas.retain(c.after.slice);
-    }
+    });
     const apply = (useAfter: boolean) => {
-      for (const c of changes) {
-        const t = useAfter ? c.after : c.before;
-        this.doc.setTile(l, c.key, t);
-        if (l.id === this.doc.activeId && !this.cachesDirty) {
-          const [tx, ty] = this.doc.tileXY(c.key);
-          this.renderer.loadTileIntoActive(tx, ty, t ? t.slice : null);
+      for (const { l, changes } of edits) {
+        for (const c of changes) {
+          const t = useAfter ? c.after : c.before;
+          this.doc.setTile(l, c.key, t);
+          if (l.id === this.doc.activeId && !this.cachesDirty) {
+            const [tx, ty] = this.doc.tileXY(c.key);
+            this.renderer.loadTileIntoActive(tx, ty, t ? t.slice : null);
+          }
         }
+        if (l.id !== this.doc.activeId) this.cachesDirty = true;
+        this.layerPixelsChanged(l);
       }
-      if (l.id !== this.doc.activeId) this.cachesDirty = true;
-      this.layerPixelsChanged(l);
     };
     apply(true);
+    let bytes = 0;
+    each((c) => { bytes += ((c.before ? TILE_BYTES : 0) + (c.after ? TILE_BYTES : 0)) / 2; });
     this.history.push({
-      bytes: changes.reduce((n, c) => n + (c.before ? TILE_BYTES : 0) + (c.after ? TILE_BYTES : 0), 0) / 2,
+      bytes,
       undo: () => apply(false),
       redo: () => apply(true),
-      dispose: () => {
-        for (const c of changes) {
-          if (c.before) atlas.release(c.before.slice);
-          if (c.after) atlas.release(c.after.slice);
-        }
-      },
+      dispose: () => each((c) => {
+        if (c.before) atlas.release(c.before.slice);
+        if (c.after) atlas.release(c.after.slice);
+      }),
     });
   }
 
@@ -1047,6 +1195,7 @@ export class Engine {
         thumb: this.thumbs.get(l.id), empty: l.tiles.size === 0,
       })),
       activeId: this.doc.activeId,
+      selectedIds: this.selectedLayers.map((l) => l.id),
       paper: { color: this.renderer.paper, visible: this.renderer.paperVisible },
     });
   }
@@ -1117,6 +1266,8 @@ export class Engine {
 
   /** Active-layer state the compositor needs (opacity, blend mode, alpha lock). */
   private activeState() {
+    // Group transform: the active texture is the flattened group, already with its opacities and modes.
+    if (this.xfGroup) return { activeOpacity: 1, activeMode: 0, alphaLock: false };
     const a = this.doc.active;
     return { activeOpacity: this.activeOpacity(), activeMode: a ? blendIndex(a.blend) : 0, alphaLock: !!a?.alphaLock };
   }
@@ -1212,8 +1363,25 @@ export class Engine {
 
   private ensureCaches() {
     if (!this.cachesDirty) return;
-    this.renderer.rebuildCaches(this.doc.layers, this.doc.activeIndex, this.doc);
     this.cachesDirty = false;
+    const g = this.xfGroup;
+    if (!g) {
+      this.renderer.rebuildCaches(this.doc.layers, this.doc.activeIndex, this.doc);
+      return;
+    }
+    // Group transform: the group sits in the active slot at its top layer's place.
+    const R = this.renderer;
+    const anchor = g[g.length - 1];
+    const rest = this.doc.layers.filter((l) => l === anchor || !g.includes(l));
+    R.rebuildCaches(rest, rest.indexOf(anchor), this.doc);
+    R.loadGroupIntoActive(g, this.doc);
+    if (this.xf) {
+      // Rebuilt mid-transform: take the lifted pixels out again.
+      const had = R.hasSelection;
+      R.hasSelection = this.selection.bounds !== null;
+      R.clearSelected(this.xf.src);
+      R.hasSelection = had;
+    }
   }
 
   private frame = () => {
@@ -1806,4 +1974,18 @@ export function premultiply(px: Uint8ClampedArray | Uint8Array): Uint8Array {
     out[i + 3] = a;
   }
   return out;
+}
+
+function unionRect(a: Rect | null, b: Rect | null): Rect | null {
+  if (!a) return b;
+  if (!b) return a;
+  const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y);
+  return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y };
+}
+
+function intersectRect(a: Rect | null, b: Rect | null): Rect | null {
+  if (!a || !b) return null;
+  const x = Math.max(a.x, b.x), y = Math.max(a.y, b.y);
+  const x1 = Math.min(a.x + a.w, b.x + b.w), y1 = Math.min(a.y + a.h, b.y + b.h);
+  return x1 > x && y1 > y ? { x, y, w: x1 - x, h: y1 - y } : null;
 }

@@ -18,6 +18,7 @@ const BLEND_LABEL: Record<BlendMode, string> = {
 export function LayerPanel({ engine, onImport }: { engine: Engine; onImport: () => void }) {
   const layers = useApp((s) => s.layers);
   const activeId = useApp((s) => s.activeLayerId);
+  const selectedIds = useApp((s) => s.selectedLayerIds);
   const paper = useApp((s) => s.paper);
   const [editing, setEditing] = useState<string | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
@@ -61,6 +62,10 @@ export function LayerPanel({ engine, onImport }: { engine: Engine; onImport: () 
         const fromTop = top.findIndex((l) => l.id === id);
         const toTop = slot > fromTop ? slot - 1 : slot;
         engine.moveLayer(id, layers.length - 1 - toTop);
+      } else if (ev.metaKey || ev.ctrlKey) {
+        engine.toggleLayerSelected(id);
+      } else if (ev.shiftKey) {
+        engine.selectLayerRange(id);
       } else {
         engine.setActiveLayer(id);
       }
@@ -115,10 +120,17 @@ export function LayerPanel({ engine, onImport }: { engine: Engine; onImport: () 
         </div>
       )}
 
+      {selectedIds.length > 1 && (
+        <div className="multisel">
+          <span>{selectedIds.length} layers selected</span>
+          <button className="txt" title="Move, scale or rotate the selected layers together (V)" onClick={() => useApp.getState().setTool('transform')}>Transform</button>
+        </div>
+      )}
+
       <div className="layers" ref={listRef}>
         {top.map((l, i) => (
           <div key={l.id}
-            className={`layer ${l.id === activeId ? 'on' : ''} ${dragId === l.id ? 'dragging' : ''} ${dropIndex === i ? 'drop-before' : ''} ${dropIndex === top.length && i === top.length - 1 ? 'drop-after' : ''}`}
+            className={`layer ${l.id === activeId ? 'on' : selectedIds.includes(l.id) ? 'sel' : ''} ${dragId === l.id ? 'dragging' : ''} ${dropIndex === i ? 'drop-before' : ''} ${dropIndex === top.length && i === top.length - 1 ? 'drop-after' : ''}`}
             onPointerDown={(e) => startDrag(e, l.id)}
             onDoubleClick={() => setEditing(l.id)}>
             <button className={`eye ${l.visible ? '' : 'off'}`} title={l.visible ? 'Hide' : 'Show'}

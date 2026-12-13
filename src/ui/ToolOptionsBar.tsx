@@ -29,6 +29,7 @@ const SYMS: [SymmetryMode, IconName, string][] = [
  */
 export function ToolOptionsBar({ engine }: { engine: Engine }) {
   const tool = useApp((s) => s.tool);
+  const nSel = useApp((s) => s.selectedLayerIds.length);
   const o = useApp((s) => s.toolOptions);
   const sel = useApp((s) => s.selection.active);
   const setO = useApp.getState().setToolOptions;
@@ -69,7 +70,7 @@ export function ToolOptionsBar({ engine }: { engine: Engine }) {
   if (tool === 'transform') {
     rows.push(
       <div className="optrow" key="transform">
-        <span className="optlabel">Transform</span>
+        <span className="optlabel">Transform{nSel > 1 ? ` · ${nSel} layers` : ''}</span>
         <IconBtn icon="flipH" label="Flip horizontal" onClick={() => engine.transformAction('flipH')} />
         <IconBtn icon="flipV" label="Flip vertical" onClick={() => engine.transformAction('flipV')} />
         <IconBtn icon="rot90" label="Rotate 90°" onClick={() => engine.transformAction('rot90')} />

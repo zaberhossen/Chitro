@@ -29,6 +29,11 @@ export interface AppState {
   customPresets: BrushPreset[];
   color: RGB;
   recentColors: string[];
+  /** Tool wheel: last-used brush presets (newest first) and pinned ones (wheel order). */
+  recentBrushes: string[];
+  pinnedBrushes: string[];
+  /** Tool wheel collapsed to the colour + settings rings. */
+  wheelCompact: boolean;
   stabilizer: number;
   firmness: number;
   predictive: boolean;
@@ -46,6 +51,8 @@ export interface AppState {
   error: string | null;
   layers: LayerInfo[];
   activeLayerId: string;
+  /** Layers picked in the panel (⌘/Shift-click), including the active one. */
+  selectedLayerIds: string[];
   paper: { color: RGB; visible: boolean };
   docName: string;
   saveStatus: SaveStatus;
@@ -78,7 +85,9 @@ export interface AppState {
   infinite: boolean;
 
   setTool(t: ToolId): void;
-  selectPreset(id: string): void;
+  /** `keepRecent`: picked from the tool wheel, so leave the slot order alone. */
+  selectPreset(id: string, keepRecent?: boolean): void;
+  togglePinBrush(id: string): void;
   updateBrush(patch: Partial<BrushSettings>): void;
   resetBrush(id?: string): void;
   saveAsNewBrush(name: string): void;
@@ -105,6 +114,9 @@ export const useApp = create<AppState>()(
       customPresets: [],
       color: [0.12, 0.12, 0.14],
       recentColors: [],
+      recentBrushes: [],
+      pinnedBrushes: [],
+      wheelCompact: false,
       stabilizer: 0,
       firmness: 1,
       predictive: false,
@@ -120,6 +132,7 @@ export const useApp = create<AppState>()(
       error: null,
       layers: [],
       activeLayerId: '',
+      selectedLayerIds: [],
       paper: { color: [1, 1, 1], visible: true },
       docName: 'Untitled',
       saveStatus: 'saved',
@@ -145,9 +158,15 @@ export const useApp = create<AppState>()(
         const cur = get().tool;
         set(tool === 'eyedropper' && cur !== 'eyedropper' ? { tool, prevTool: cur } : { tool });
       },
-      selectPreset: (id) => {
-        if (isEraserPreset(id)) set({ eraserId: id, tool: 'eraser' });
-        else set({ brushId: id, tool: 'brush' });
+      selectPreset: (id, keepRecent = false) => {
+        const rec = get().recentBrushes;
+        const recentBrushes = keepRecent && rec.includes(id) ? rec : [id, ...rec.filter((r) => r !== id)].slice(0, 12);
+        if (isEraserPreset(id)) set({ eraserId: id, tool: 'eraser', recentBrushes });
+        else set({ brushId: id, tool: 'brush', recentBrushes });
+      },
+      togglePinBrush: (id) => {
+        const pins = get().pinnedBrushes;
+        set({ pinnedBrushes: pins.includes(id) ? pins.filter((p) => p !== id) : [...pins, id].slice(-8) });
       },
       updateBrush: (patch) => {
         const s = get();
@@ -207,6 +226,7 @@ export const useApp = create<AppState>()(
         color: s.color, recentColors: s.recentColors, stabilizer: s.stabilizer, firmness: s.firmness,
         predictive: s.predictive, colorTab: s.colorTab, toolOptions: s.toolOptions, panels: s.panels, paletteSet: s.paletteSet,
         keymap: s.keymap, theme: s.theme, pattern: s.pattern, hudOpen: s.hudOpen,
+        recentBrushes: s.recentBrushes, pinnedBrushes: s.pinnedBrushes, wheelCompact: s.wheelCompact,
       }),
       // New brush fields get their defaults; removed presets are dropped.
       merge: (persisted, current) => {
@@ -228,6 +248,8 @@ export const useApp = create<AppState>()(
           panels: { ...current.panels, ...(p.panels ?? {}) },
           brushId: valid(p.brushId, current.brushId),
           eraserId: valid(p.eraserId, current.eraserId),
+          recentBrushes: (p.recentBrushes ?? []).filter((id) => brushes[id]),
+          pinnedBrushes: (p.pinnedBrushes ?? []).filter((id) => brushes[id]),
         };
       },
     },

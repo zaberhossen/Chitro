@@ -955,6 +955,26 @@ export class Renderer {
     this.fill(this.active, a ? [{ ...a, opacity: 1 }] : [], grid, true);
   }
 
+  /** Put one layer (full opacity) into the active texture, replacing what's there. */
+  loadLayerIntoActive(layer: Layer, grid: TileGrid) {
+    this.fill(this.active, [{ ...layer, opacity: 1 }], grid, true);
+  }
+
+  /**
+   * Multi-layer transform preview: the active texture holds `layers` flattened
+   * (each with its own opacity and blend mode), so the group lifts and moves as one.
+   */
+  loadGroupIntoActive(layers: Layer[], grid: TileGrid) {
+    const gl = this.gl;
+    const src = this.composeLayers(layers, grid);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, src.fbo);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.active.fbo);
+    gl.blitFramebuffer(0, 0, this.docW, this.docH, 0, 0, this.docW, this.docH, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+    this.dirtyMips.add(this.active);
+  }
+
   /**
    * Flatten `layers` (blend modes included, transparent start) into a
    * scratch target and return it. Valid until the next call that uses scratch targets.

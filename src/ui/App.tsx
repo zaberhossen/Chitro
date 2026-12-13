@@ -14,7 +14,7 @@ import { MarkingMenu } from './MarkingMenu';
 import { readDocFile } from './export';
 import { Hud } from './Hud';
 import { LayerPanel } from './LayerPanel';
-import { Pucks } from './Pucks';
+import { ToolWheel } from './ToolWheel';
 import { installShortcuts } from './shortcuts';
 import { useApp } from './store';
 import { Toolbar } from './Toolbar';
@@ -248,7 +248,7 @@ function Workspace({ session, store, saverRef, onOpen, onNew }: {
       e.on('color', (c) => useApp.getState().setColor(c, true)),
       e.on('stats', (stats) => app.set({ stats })),
       e.on('error', (msg) => app.set({ error: msg })),
-      e.on('layers', ({ layers, activeId, paper }) => app.set({ layers, activeLayerId: activeId, paper })),
+      e.on('layers', ({ layers, activeId, selectedIds, paper }) => app.set({ layers, activeLayerId: activeId, selectedLayerIds: selectedIds, paper })),
       e.on('tool', (t) => {
         const st = useApp.getState();
         // 'brush' after an eyedropper pick means "back to what you had".
@@ -350,7 +350,7 @@ function Workspace({ session, store, saverRef, onOpen, onNew }: {
             {panels.color && <ColorEditor />}
             {panels.layers && <LayerPanel engine={engine} onImport={openImport} />}
           </div>
-          <Pucks />
+          <ToolWheel />
           {hudOpen && <Hud />}
         </>
       )}
