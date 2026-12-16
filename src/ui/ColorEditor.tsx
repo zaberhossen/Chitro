@@ -3,32 +3,35 @@ import { type HSV, hsvToRgb, rgbToHsv } from '../engine/brush/color';
 import type { RGB } from '../engine/brush/types';
 import { COLOR_LIBRARY } from './colorLibrary';
 import { hexToRgb, rgbToHex, useApp } from './store';
-import { IconBtn } from './Toolbar';
+import { Icon } from './icons';
+import { PopupFrame } from './Toolbar';
 
 const SWATCHES = ['#16161a', '#ffffff', '#8a8f98', '#d64545', '#e98b2a', '#f2d13d', '#3fa66b', '#2e7dd7', '#6b4fd8', '#c54fa4', '#6b4a33', '#f1c7a5'];
-const RING = 168;     // px, outer diameter
-const RING_W = 16;    // ring thickness
+const RING = 196;     // px, outer diameter
+const RING_W = 20;    // ring thickness (finger-sized)
 const SQ = Math.floor((RING / 2 - RING_W - 6) * Math.SQRT2); // square inscribed in the ring's hole
 
-/** Colour editor panel: hue ring + saturation/value square, hex, swatches and the marker library. */
-export function ColorEditor() {
+/** Colour pop-up: hue ring + saturation/value square, hex, swatches and the marker library. */
+export function ColorPanel() {
   const color = useApp((s) => s.color);
   const recent = useApp((s) => s.recentColors);
   const tab = useApp((s) => s.colorTab);
-  const { setColor, set, togglePanel } = useApp.getState();
+  const { setColor, set } = useApp.getState();
   const hex = rgbToHex(color);
   return (
-    <div className="coloreditor panel">
-      <div className="panelhead"><b>Colour</b><IconBtn icon="close" label="Close" onClick={() => togglePanel('color')} /></div>
+    <PopupFrame title="Colour" className="pp-color" actions={
+      <button className="ib" title="Pick a colour from the canvas (I)" aria-label="Eyedropper"
+        onClick={() => { useApp.getState().setTool('eyedropper'); set({ popup: null }); }}><Icon name="eyedropper" size={18} /></button>
+    }>
       <ColorWheel color={color} onChange={(c) => setColor(c)} onCommit={(c) => setColor(c, true)} />
       <div className="tabs">
         <button className={tab === 'swatches' ? 'on' : ''} onClick={() => set({ colorTab: 'swatches' })}>Swatches</button>
-        <button className={tab === 'library' ? 'on' : ''} onClick={() => set({ colorTab: 'library' })}>Marker library</button>
+        <button className={tab === 'library' ? 'on' : ''} onClick={() => set({ colorTab: 'library' })}>Markers</button>
       </div>
       {tab === 'swatches' ? (
         <div className="swatches">
           {[...SWATCHES, ...recent.filter((h) => !SWATCHES.includes(h))].slice(0, 24).map((h) => (
-            <button key={h} className={`swatch ${h === hex ? 'on' : ''}`} style={{ background: h }} title={h} onClick={() => setColor(hexToRgb(h), true)} />
+            <button key={h} className={`swatch ${h === hex ? 'on' : ''}`} style={{ background: h }} title={h} aria-label={h} onClick={() => setColor(hexToRgb(h), true)} />
           ))}
         </div>
       ) : (
@@ -44,7 +47,7 @@ export function ColorEditor() {
           ))}
         </div>
       )}
-    </div>
+    </PopupFrame>
   );
 }
 

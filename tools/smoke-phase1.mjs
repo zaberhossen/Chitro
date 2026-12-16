@@ -18,7 +18,7 @@ const errors = [];
 page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) errors.push(`[${m.type()}] ${m.text()}`); });
 page.on('pageerror', (e) => errors.push(`[pageerror] ${e.message}`));
 await page.goto(url + '?new');
-await page.waitForSelector('.layerpanel');
+await page.waitForSelector('.statusbar');
 const cdp = await ctx.newCDPSession(page);
 const pen = (type, x, y, force) => cdp.send('Input.dispatchMouseEvent', {
   type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, pointerType: 'pen', force, tiltX: 10, tiltY: 5,
@@ -34,7 +34,7 @@ const wave = (x0, y0, len, amp, n = 90) => Array.from({ length: n }, (_, i) => {
 });
 const shot = (n) => page.screenshot({ path: `${out}/${n}.png` });
 const layerNames = () => page.locator('.layer .name').allInnerTexts();
-const setColor = async (hex) => { const i = page.locator('.hexrow input'); await i.fill(hex); await i.press('Enter'); };
+const setColor = async (hex) => { if (!(await page.locator('.pp-color').count())) { await page.keyboard.press('Escape'); await page.locator('.tw-color').click(); } const i = page.locator('.hexrow input'); await i.fill(hex); await i.press('Enter'); await page.keyboard.press('Escape'); };
 
 // Layer 1: big filled blob with the soft brush (red)
 await setColor('#d64545');
@@ -86,14 +86,16 @@ console.log('after undo:', await layerNames());
 // Eyedropper on the red area (through the top layer)
 await page.keyboard.press('i');
 await page.mouse.click(700, 360);
+await page.locator('.tw-color').click();
 const hex = await page.locator('.hexrow input').inputValue();
+await page.keyboard.press('Escape');
 console.log('picked:', hex, '→ tool back to', await page.locator('.toolbar button.on').first().getAttribute('title'));
 
 // Autosave, then reload and check everything came back
 await page.waitForFunction(() => document.querySelector('.savestatus')?.textContent === 'Saved', null, { timeout: 15000 });
 const before = await layerNames();
 await page.goto(url); // without ?new: should reopen the last document
-await page.waitForSelector('.layerpanel');
+await page.waitForSelector('.statusbar');
 await page.waitForFunction(() => !document.querySelector('.loading'), null, { timeout: 15000 });
 await page.waitForTimeout(800);
 const after = await layerNames();

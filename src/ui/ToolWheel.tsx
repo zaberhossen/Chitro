@@ -1,9 +1,9 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { hsvToRgb, rgbToHsv } from '../engine/brush/color';
 import { BRUSH_PRESETS, ERASER_PRESETS } from '../engine/brush/presets';
 import { isDirect } from '../engine/brush/types';
 import { DabPreview, fmtSize, sizeToSlider, sliderToSize } from './BrushPanel';
-import { ColorPicker } from './ColorPicker';
+import { ColorPanel } from './ColorEditor';
 import { Icon } from './icons';
 import { runAction } from './shortcuts';
 import { activePresetId, rgbToHex, useApp } from './store';
@@ -99,10 +99,21 @@ export function ToolWheel() {
 
   const R = compact ? I1 + 10 : O1;
   // Centre of the wheel, in css px from the bottom-left of the canvas area.
-  const [pos, setPos] = useState(() => ({ x: Math.round(window.innerWidth / 2), y: 20 + O1 }));
+  // Starts in the bottom-right corner (out of the way of the tool rail); drag the rim to move it.
+  const [pos, setPos] = useState(() => ({ x: window.innerWidth - O1 - 28, y: O1 + 28 }));
+  const popup = useApp((s) => s.popup);
+  const [win, setWin] = useState(() => [window.innerWidth, window.innerHeight]);
+  useEffect(() => {
+    const on = () => setWin([window.innerWidth, window.innerHeight]);
+    window.addEventListener('resize', on);
+    return () => window.removeEventListener('resize', on);
+  }, []);
+  // Keep the wheel on screen when the window shrinks / rotates.
+  useEffect(() => {
+    setPos((p) => ({ x: Math.max(R, Math.min(win[0] - R, p.x)), y: Math.max(R, Math.min(win[1] - R, p.y)) }));
+  }, [win, R]);
   const [readout, setReadout] = useState<string | null>(null);
   const [hover, setHover] = useState<string | null>(null);
-  const [pickerOpen, setPickerOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
 
   const name = (id: string) => PRESET_NAME.get(id) ?? custom.find((c) => c.id === id)?.name ?? id;
@@ -193,7 +204,7 @@ export function ToolWheel() {
       el.removeEventListener('pointerup', up);
       el.removeEventListener('pointercancel', up);
       if (moved) useApp.getState().setColor(useApp.getState().color, true);
-      else setPickerOpen((o) => !o);
+      else useApp.getState().togglePopup('color');
       setReadout(null);
     };
     el.addEventListener('pointermove', move);
@@ -212,7 +223,11 @@ export function ToolWheel() {
       clearTimeout(t);
       el.removeEventListener('pointerup', up);
       el.removeEventListener('pointercancel', cancel);
-      if (!long) useApp.getState().selectPreset(id, true);
+      if (long) return;
+      const st = useApp.getState();
+      // Tap the brush you're already using to open the brushes (Concepts-style).
+      if (id === activePresetId(st) && (st.tool === 'brush' || st.tool === 'eraser')) st.togglePopup('brushes');
+      else st.selectPreset(id, true);
     };
     const cancel = () => { clearTimeout(t); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', cancel); };
     el.addEventListener('pointerup', up);
@@ -224,13 +239,9 @@ export function ToolWheel() {
   const label = readout ?? hover;
 
   return (
-    <div ref={rootRef} className={`toolwheel ${compact ? 'compact' : ''}`} style={{ left: pos.x - S / 2, bottom: pos.y - S / 2, width: S, height: S }}>
+    <div ref={rootRef} data-popup className={`toolwheel ${compact ? 'compact' : ''}`} style={{ left: pos.x - S / 2, bottom: pos.y - S / 2, width: S, height: S }}>
       {label && <div className="tw-readout" style={{ bottom: S + 6 }}>{label}</div>}
-      {pickerOpen && (
-        <div className="tw-picker panel" style={{ bottom: S + 8 }}>
-          <ColorPicker color={color} onChange={(c) => useApp.getState().setColor(c)} onCommit={(c) => useApp.getState().setColor(c, true)} />
-        </div>
-      )}
+      {popup === 'color' && <div className="tw-pop" style={colorCardStyle(pos, S, win)}><ColorPanel /></div>}
       <div className="tw-disc" style={{ width: R * 2, height: R * 2 }} />
       <svg width={S} height={S} viewBox={`${-S / 2} ${-S / 2} ${S} ${S}`} className="tw-svg">
         {/* rim: grab to move, double-click to collapse */}
@@ -281,7 +292,8 @@ export function ToolWheel() {
         const id = slots[i];
         const [x, y] = polar(OM, i * step);
         const style = { left: S / 2 + x - SLOT_R, top: S / 2 + y - SLOT_R, width: SLOT_R * 2, height: SLOT_R * 2 };
-        if (!id) return <div key={`e${i}`} className="tw-slot empty" style={style} title="Use a brush to fill this slot" />;
+        if (!id) return <button key={`e${i}`} className="tw-slot empty" style={style} title="Open the brushes: used brushes fill these slots"
+          onClick={() => useApp.getState().togglePopup('brushes')} />;
         const pin = pinned.includes(id);
         const on = id === activeId && (tool === 'brush' || tool === 'eraser');
         return (
@@ -305,6 +317,17 @@ export function ToolWheel() {
       )}
     </div>
   );
+}
+
+/** Colour card next to the wheel: above it when there's room, otherwise beside it. */
+const CARD_W = 268, CARD_H = 420;
+function colorCardStyle(pos: { x: number; y: number }, S: number, [w, h]: number[]): React.CSSProperties {
+  const half = S / 2;
+  const left = Math.max(8, Math.min(w - CARD_W - 8, pos.x - CARD_W / 2)) - (pos.x - half);
+  if (h - (pos.y + half) > CARD_H + 60) return { left, bottom: S + 8 };
+  const side = pos.x > w / 2 ? { right: S + 4 } : { left: S + 4 };
+  const screenBottom = Math.max(8, Math.min(h - CARD_H - 56, pos.y - CARD_H / 2));
+  return { ...side, bottom: screenBottom - (pos.y - half) };
 }
 
 /** Small round button just outside the rim at `deg` (0 = up, clockwise). */

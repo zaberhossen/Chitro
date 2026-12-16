@@ -14,12 +14,12 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshot-dark.png" alt="Chitro in dark mode: an infinite canvas with a dot pattern, a brush palette, colour wheel and layers">
+  <img src="docs/screenshot-dark.png" alt="Chitro in dark mode: an infinite canvas with a dot pattern, the tool rail, tool wheel and layers">
 </p>
 
 <p align="center">
   <img src="docs/screenshot-light.png" width="49%" alt="Chitro in light mode with a grid pattern">
-  <img src="docs/screenshot-paper.png" width="49%" alt="Background options: plain, dots, grid or lines, spacing, and the infinite canvas switch">
+  <img src="docs/screenshot-paper.png" width="49%" alt="The Precision pop-up: guides, symmetry, steady stroke, background pattern and the infinite canvas switch">
 </p>
 
 *Chitro* (চিত্র) is Bangla for "picture" or "drawing".
@@ -28,7 +28,9 @@
 
 - **Infinite canvas.** There is no page edge: the canvas grows as you pan or draw past it, and undo still works across growth. Fixed sizes (A4, 4K, custom) are available too.
 - **Dot, grid and ruled-line backgrounds.** These are drawing guides with adjustable spacing. They stay crisp at any zoom and never end up in exports.
-- **Light and dark themes.** They follow the system setting, or you can pick one. The toolbar islands and panels float over the canvas.
+- **Light and dark themes.** They follow the system setting, or you can pick one.
+- **A quiet, Concepts-style interface.** A thin status bar, a tool rail, and a tool wheel: brushes around the edge, size, opacity and steady stroke inside, colour in the centre. Tap the brush you're using to open the brush library. Pop-ups close when you tap the canvas.
+- **Works on tablets and phones.** Phones get a bottom bar and bottom sheets instead of the wheel. Fingers draw until you use a stylus, then they pan and zoom (Menu → Finger on canvas). Two fingers pinch, a two-finger tap undoes and a three-finger tap redoes.
 - **Brushes for pen tablets.** About 31 presets: pencils with paper grain, inks, markers, watercolour, airbrush, smudge, blur and dodge/burn. Pressure, tilt and speed dynamics, a full brush editor, and import/export of brush sets.
 - **Ink Studio brushes.** 14 print and brush-ink textures: halftone and line screens (pressure sets the dot size), riso ink with worn speckle, sumi and brush pens with ragged edges, chisel and flat markers, dry ink, ink wash, hairline flat, splatter and spray. Screens and edges are fixed to the canvas, so overlapping strokes read as one print.
 - **Layers.** 17 blend modes, opacity, alpha lock, merge and flatten. Per-frame cost stays the same with 2 layers or 200.
@@ -102,6 +104,7 @@ node tools/smoke-infinite.mjs <dev-url>     # infinite canvas, patterns, themes
 node tools/smoke-phase4.mjs <dev-url>       # export/re-open every format, size, crop, marking menu, time-lapse
 node tools/bench.mjs <dev-url>              # performance budgets
 node tools/screenshots.mjs <dev-url>        # regenerate the README screenshots
+node tools/smoke-ui.mjs <dev-url>           # UI smoke test: desktop + phone (touch)
 node tools/ink-sheet.mjs <dev-url>          # Ink Studio sample sheet (docs/ink-studio.png)
 node tools/make-icons.mjs                   # render public/icon.svg to the PWA icons
 pnpm build:wasm                             # rebuild the Rust flood fill (needs wasm-pack)

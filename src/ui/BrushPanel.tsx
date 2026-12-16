@@ -1,8 +1,9 @@
-import { useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { BRUSH_PRESETS, CATEGORY_ORDER, ERASER_PRESETS } from '../engine/brush/presets';
-import { isDirect, type BrushCategory, type BrushPreset, type BrushSettings } from '../engine/brush/types';
+import { type BrushPreset, type BrushSettings } from '../engine/brush/types';
 import { activePresetId, useApp } from './store';
-import { IconBtn } from './Toolbar';
+import { PopupFrame } from './Toolbar';
+import { BrushSliders } from './ToolDock';
 
 /** Log-scale slider helpers for brush size (1 … 1000 px). */
 export const sizeToSlider = (size: number) => (Math.log(Math.max(1, size)) / Math.log(1000)) * 1000;
@@ -18,88 +19,61 @@ function useGroups() {
 }
 
 /**
- * Left brush palette (Sketchbook-style): tool switches, size/opacity, and a
- * two-column grid of brush tiles for the chosen set.
+ * Brushes pop-up: category chips, a grid of presets, and size / opacity.
+ * Tap a preset to use it; double-tap (or "Edit") opens its properties;
+ * long-press / right-click pins it to the tool wheel.
  */
-export function BrushPalette() {
+export function BrushesPanel() {
   const tool = useApp((s) => s.tool);
   const brushId = useApp((s) => s.brushId);
   const eraserId = useApp((s) => s.eraserId);
   const brushes = useApp((s) => s.brushes);
-  const editorOpen = useApp((s) => s.editorOpen);
+  const pinned = useApp((s) => s.pinnedBrushes);
   const paletteSet = useApp((s) => s.paletteSet);
-  const { selectPreset, updateBrush, set, setTool } = useApp.getState();
+  const { selectPreset, set } = useApp.getState();
   const groups = useGroups();
-
   const activeId = activePresetId({ tool, brushId, eraserId });
-  const b = brushes[activeId];
   const group = groups.find((g) => g.c === paletteSet) ?? groups[0];
+  // Open on the set that holds the brush in use.
+  useEffect(() => {
+    const g = groups.find((x) => x.items.some((p) => p.id === activeId));
+    if (g) set({ paletteSet: g.c });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const press = useRef<{ t: number; long: boolean }>({ t: 0, long: false });
+
+  const tileDown = (id: string) => {
+    press.current.long = false;
+    clearTimeout(press.current.t);
+    press.current.t = window.setTimeout(() => { press.current.long = true; useApp.getState().togglePinBrush(id); }, 500);
+  };
+  const tileUp = () => clearTimeout(press.current.t);
 
   return (
-    <div className="palette panel">
-      <div className="pal-tools">
-        <IconBtn icon="brush" label="Brush (B)" on={tool === 'brush'} onClick={() => setTool('brush')} />
-        <IconBtn icon="eraser" label="Eraser (E)" on={tool === 'eraser'} onClick={() => setTool('eraser')} />
-        <IconBtn icon="eyedropper" label="Eyedropper (I, or hold Alt)" on={tool === 'eyedropper'} onClick={() => setTool('eyedropper')} />
+    <PopupFrame title="Brushes" className="pp-brushes" actions={
+      <button className="txt" onClick={() => set({ editorOpen: true, popup: null })} title="Edit this brush's properties">Edit</button>
+    }>
+      <div className="chips scroll" role="tablist" aria-label="Brush sets">
+        {groups.map((g) => (
+          <button key={g.c} role="tab" aria-selected={g.c === group.c} className={g.c === group.c ? 'on' : ''}
+            onClick={() => set({ paletteSet: g.c })}>{g.c}</button>
+        ))}
       </div>
-
-      <label className="pal-slider" title="Size ([ / ])">
-        <span className="row"><span>Size</span><span className="val">{fmtSize(b.size)}</span></span>
-        <SizeSlider size={b.size} onChange={(size) => updateBrush({ size })} />
-      </label>
-      <label className="pal-slider">
-        <span className="row"><span>{isDirect(b.engine) ? 'Strength' : 'Opacity'}</span><span className="val">{Math.round(b.opacity * 100)}%</span></span>
-        <input type="range" min={0} max={100} value={Math.round(b.opacity * 100)} onChange={(e) => updateBrush({ opacity: Number(e.target.value) / 100 })} />
-      </label>
-
-      <select className="pal-set" value={group.c} onChange={(e) => set({ paletteSet: e.target.value as BrushCategory })} title="Brush set">
-        {groups.map((g) => <option key={g.c} value={g.c}>{g.c}</option>)}
-      </select>
-
-      <div className="pal-grid">
+      <div className="brush-grid">
         {group.items.map((p) => (
-          <button key={p.id} className={`tile ${p.id === activeId ? 'on' : ''}`} title={`${p.name} (double-click to edit)`}
-            onClick={() => selectPreset(p.id)}
-            onDoubleClick={() => { selectPreset(p.id); set({ editorOpen: true }); }}>
+          <button key={p.id} className={`tile ${p.id === activeId ? 'on' : ''}`} title={`${p.name} · double-tap to edit · long-press to pin to the wheel`}
+            onPointerDown={() => tileDown(p.id)} onPointerUp={tileUp} onPointerLeave={tileUp} onPointerCancel={tileUp}
+            onClick={() => { if (!press.current.long) selectPreset(p.id); }}
+            onContextMenu={(e) => { e.preventDefault(); useApp.getState().togglePinBrush(p.id); }}
+            onDoubleClick={() => { selectPreset(p.id); set({ editorOpen: true, popup: null }); }}>
             <DabPreview s={brushes[p.id] ?? p.settings} />
             <span>{p.name}</span>
+            {pinned.includes(p.id) && <i className="tile-pin" title="Pinned to the wheel" />}
           </button>
         ))}
       </div>
-
-      <button className={`txt pal-edit ${editorOpen ? 'on' : ''}`} onClick={() => set({ editorOpen: !editorOpen })}>Properties</button>
-    </div>
-  );
-}
-
-/** Full named brush list, grouped (toolbar → Brush library). */
-export function BrushLibrary() {
-  const tool = useApp((s) => s.tool);
-  const brushId = useApp((s) => s.brushId);
-  const eraserId = useApp((s) => s.eraserId);
-  const brushes = useApp((s) => s.brushes);
-  const { selectPreset, set, togglePanel } = useApp.getState();
-  const groups = useGroups();
-  const activeId = activePresetId({ tool, brushId, eraserId });
-  return (
-    <div className="library-panel panel">
-      <div className="panelhead"><b>Brush library</b><IconBtn icon="close" label="Close" onClick={() => togglePanel('library')} /></div>
-      <div className="presets">
-        {groups.map(({ c, items }) => (
-          <div key={c} className="group">
-            <div className="grouphead">{c}</div>
-            {items.map((p) => (
-              <button key={p.id} className={p.id === activeId ? 'on' : ''}
-                onClick={() => { selectPreset(p.id); set({ paletteSet: p.category }); }}
-                onDoubleClick={() => { selectPreset(p.id); set({ editorOpen: true }); }}>
-                <DabPreview s={brushes[p.id] ?? p.settings} />
-                <span>{p.name}</span>
-              </button>
-            ))}
-          </div>
-        ))}
-      </div>
-    </div>
+      <BrushSliders />
+    </PopupFrame>
   );
 }
 

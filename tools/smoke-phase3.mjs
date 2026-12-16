@@ -13,7 +13,7 @@ page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) errors.
 page.on('pageerror', (e) => errors.push(`[pageerror] ${e.message}`));
 await page.addInitScript(() => localStorage.removeItem('graphite:settings'));
 await page.goto(url + '?new&w=1200&h=800');
-await page.waitForSelector('.layerpanel');
+await page.waitForSelector('.statusbar');
 await page.keyboard.press('1');
 const cdp = await ctx.newCDPSession(page);
 const pen = (type, x, y, force = 1, mods = 0) => cdp.send('Input.dispatchMouseEvent', {
@@ -26,9 +26,9 @@ async function stroke(pts, mods = 0) {
 }
 const seg = (x0, y0, x1, y1, n = 30) => Array.from({ length: n }, (_, i) => { const t = i / (n - 1); return [x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, 1]; });
 const click = async (x, y, mods = 0) => { await pen('mousePressed', x, y, 1, mods); await pen('mouseReleased', x, y, 0, mods); };
-const tile = (name) => page.locator('.tile').filter({ has: page.locator('span', { hasText: new RegExp(`^${name}$`) }) }).first().click();
+const tile = async (name) => { await page.locator('.tile').filter({ has: page.locator('span', { hasText: new RegExp(`^${name}$`) }) }).first().click(); };
 const btn = (label) => page.getByRole('button', { name: label, exact: true }).first().click();
-const hex = async (h) => { const i = page.locator('.hexrow input').first(); await i.fill(h); await i.press('Enter'); };
+const hex = async (h) => { if (!(await page.locator('.pp-color').count())) { await page.keyboard.press('Escape'); await page.locator('.tw-color').click(); } const i = page.locator('.hexrow input').first(); await i.fill(h); await i.press('Enter'); await page.keyboard.press('Escape'); };
 const shot = (n) => page.screenshot({ path: `${out}/${n}.png` });
 const wait = (ms) => page.waitForTimeout(ms);
 const box = await page.locator('canvas').boundingBox();
@@ -37,9 +37,10 @@ const X = (x) => box.x + 200 + x, Y = (y) => box.y + 120 + y;
 await shot('0-ui');
 
 // Bands to blend over
-await page.locator('.pal-set').selectOption('Paint');
+await (async () => { for (let i = 0; i < 3 && !(await page.locator('.pp-brushes').count()); i++) await page.locator('.rail-btn').first().click(); })(); await page.locator('.pp-brushes .chips button').filter({ hasText: new RegExp(`^${'Paint'}$`) }).first().click();
 await tile('Round Brush');
-await page.locator('.pal-slider input').first().fill('620');
+await page.locator('.pp-brushes input[type=range]').first().fill('100');
+await page.keyboard.press('Escape');
 await hex('#2e7dd7');
 await stroke(seg(X(0), Y(40), X(700), Y(40)));
 await hex('#f2d13d');
@@ -80,8 +81,9 @@ await page.keyboard.press('Meta+d');
 
 // Flood fill: outline + fill
 await page.keyboard.press('b');
-await page.locator('.pal-set').selectOption('Inks');
+await (async () => { for (let i = 0; i < 3 && !(await page.locator('.pp-brushes').count()); i++) await page.locator('.rail-btn').first().click(); })(); await page.locator('.pp-brushes .chips button').filter({ hasText: new RegExp(`^${'Inks'}$`) }).first().click();
 await tile('Ink Pen');
+await page.keyboard.press('Escape');
 await hex('#16161a');
 const ring = Array.from({ length: 60 }, (_, i) => { const a = (i / 59) * Math.PI * 2; return [X(100 + Math.cos(a) * 70), Y(460 + Math.sin(a) * 60), 1]; });
 await stroke(ring);
@@ -123,10 +125,11 @@ const nAfterUndo = await page.locator('.layer:not(.background)').count();
 
 // ── Drawing aids, shapes, text (fresh doc) ──
 await page.goto(url + '?new&w=1200&h=800');
-await page.waitForSelector('.layerpanel');
+await page.waitForSelector('.statusbar');
 await page.keyboard.press('1');
-await page.locator('.pal-set').selectOption('Inks');
+await (async () => { for (let i = 0; i < 3 && !(await page.locator('.pp-brushes').count()); i++) await page.locator('.rail-btn').first().click(); })(); await page.locator('.pp-brushes .chips button').filter({ hasText: new RegExp(`^${'Inks'}$`) }).first().click();
 await tile('Ink Pen');
+await page.keyboard.press('Escape');
 await hex('#16161a');
 // Radial symmetry (6): one stroke → six
 await page.getByRole('button', { name: 'Symmetry', exact: true }).click();

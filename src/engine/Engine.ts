@@ -159,6 +159,10 @@ export class Engine {
   private touches = new Map<number, { x: number; y: number }>();
   private touchTap: { start: number; count: number; moved: boolean } | null = null;
   private lastPenTime = -Infinity;
+  /** What a finger does: 'auto' draws until a stylus shows up, then navigates. */
+  private fingerMode: 'auto' | 'draw' | 'navigate' = 'auto';
+  /** A finger that is drawing / using a tool like a pen (other fingers still navigate). */
+  private finger: { id: number; start: number } | null = null;
   private rect: DOMRect;
   private cursorEl: HTMLDivElement;
   private hover: { x: number; y: number } | null = null;
@@ -410,6 +414,23 @@ export class Engine {
   setColor(c: RGB) { this.color = c; }
   setStabilizer(v: number) { this.stabilizer = v; }
   setPredictive(v: boolean) { this.predictive = v; }
+  setFingerMode(m: 'auto' | 'draw' | 'navigate') { this.fingerMode = m; }
+
+  private fingerDraws() {
+    return this.fingerMode === 'draw' || (this.fingerMode === 'auto' && this.lastPenTime === -Infinity);
+  }
+
+  /** A second finger landed early in a finger stroke: drop the stroke, it's a pinch / two-finger tap. */
+  private abortFinger() {
+    const f = this.finger;
+    if (!f) return;
+    this.finger = null;
+    if (this.stroke?.pointerId === f.id) this.endStroke(true);
+    if (this.toolPointer === f.id) { this.toolPointer = null; this.handler()?.cancel(); }
+    if (this.picking === f.id) this.picking = null;
+    if (this.guideDrag?.pointerId === f.id) this.guideDrag = null;
+    if (this.nav?.pointerId === f.id) this.nav = null;
+  }
   setPressureCurve(firmness: number, minPressure = 0) { this.curve.set(firmness, minPressure); }
   setPaper(c: RGB, visible = this.renderer.paperVisible) {
     this.renderer.paper = c;
@@ -1619,7 +1640,21 @@ export class Engine {
 
   private onPointerDown(e: PointerEvent) {
     this.rect = this.canvas.getBoundingClientRect();
-    if (e.pointerType === 'touch') return this.onTouchDown(e);
+    if (e.pointerType === 'touch') {
+      const f = this.finger;
+      if (f) {
+        // Mid-stroke: a stray touch (palm) is ignored. Early on, it turns into a gesture.
+        if (performance.now() - f.start > 300) return;
+        this.abortFinger();
+        return this.onTouchDown(e);
+      }
+      const canDraw = this.touches.size === 0 && this.fingerDraws() && !this.stroke && !this.nav
+        && performance.now() - this.lastPenTime >= 400;
+      if (!canDraw) return this.onTouchDown(e);
+      // Draw with this finger, but keep it in the touch set so a second finger can start a pinch.
+      this.onTouchDown(e);
+      this.finger = { id: e.pointerId, start: performance.now() };
+    }
     if (e.pointerType === 'pen') this.lastPenTime = performance.now();
     if (this.stroke || this.nav) return;
 
@@ -1661,7 +1696,13 @@ export class Engine {
   }
 
   private onPointerMove(e: PointerEvent) {
-    if (e.pointerType === 'touch') return this.onTouchMove(e);
+    if (e.pointerType === 'touch') {
+      if (e.pointerId !== this.finger?.id) return this.onTouchMove(e);
+      const x = e.clientX - this.rect.left, y = e.clientY - this.rect.top;
+      const prev = this.touches.get(e.pointerId);
+      if (this.touchTap && prev && Math.hypot(x - prev.x, y - prev.y) > 2) this.touchTap.moved = true;
+      this.touches.set(e.pointerId, { x, y });
+    }
     if (e.pointerType === 'pen') this.lastPenTime = performance.now();
 
     const x = e.clientX - this.rect.left;
@@ -1708,7 +1749,12 @@ export class Engine {
   }
 
   private onPointerUp(e: PointerEvent, cancel = false) {
-    if (e.pointerType === 'touch') return this.onTouchUp(e);
+    if (e.pointerType === 'touch') {
+      if (e.pointerId !== this.finger?.id) return this.onTouchUp(e);
+      this.finger = null;
+      this.touches.delete(e.pointerId);
+      this.touchTap = null; // a finger stroke is never an undo tap
+    }
     if (this.stroke && e.pointerId === this.stroke.pointerId) {
       // Don't add the pointerup sample: pen pressure is already 0 there, which would
       // draw a fake taper. The last pointermove already had the real final samples.

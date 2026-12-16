@@ -10,6 +10,10 @@ import type { PatternKind } from '../engine/render/Renderer';
 
 export type SaveStatus = 'saved' | 'pending' | 'saving' | 'error';
 export type Theme = 'system' | 'dark' | 'light';
+/** What a finger does on the canvas. auto = draw until a stylus is used, then navigate. */
+export type FingerMode = 'auto' | 'draw' | 'navigate';
+/** Transient pop-ups (only one at a time; sheets on phones). */
+export type Popup = null | 'color' | 'brushes' | 'precision' | 'adjust' | 'tools' | 'menu' | 'layers';
 
 const BUILTIN = [...BRUSH_PRESETS, ...ERASER_PRESETS];
 const defaultsById = () =>
@@ -61,8 +65,11 @@ export interface AppState {
   /** Tool to return to after a one-shot eyedropper pick. */
   prevTool: ToolId;
   toolOptions: ToolOptions;
-  /** Floating panels shown (toolbar toggles). */
+  /** Floating panels shown (toolbar toggles). Only `layers` is used by the current UI. */
   panels: { brushes: boolean; color: boolean; layers: boolean; library: boolean };
+  /** The open pop-up (colour, brushes, precision …). */
+  popup: Popup;
+  fingerMode: FingerMode;
   selection: { active: boolean; bounds: { x: number; y: number; w: number; h: number } | null };
   menuOpen: boolean;
   /** Set by App: open a snapshot as a canvas (replaceId = same sketch, e.g. after crop). */
@@ -96,6 +103,8 @@ export interface AppState {
   setColor(c: RGB, remember?: boolean): void;
   setToolOptions(patch: Partial<ToolOptions>): void;
   togglePanel(k: keyof AppState['panels']): void;
+  /** Open a pop-up, or close it if it's already open. */
+  togglePopup(p: Exclude<Popup, null>): void;
   set(patch: Partial<AppState>): void;
 }
 
@@ -114,7 +123,8 @@ export const useApp = create<AppState>()(
       customPresets: [],
       color: [0.12, 0.12, 0.14],
       recentColors: [],
-      recentBrushes: [],
+      // A starter set so the wheel isn't empty on first run (Concepts ships its wheel filled).
+      recentBrushes: ['pencil', 'ink', 'brushpen', 'marker', 'watercolor', 'airbrush', 'eraser-hard', 'smudge'],
       pinnedBrushes: [],
       wheelCompact: false,
       stabilizer: 0,
@@ -140,7 +150,9 @@ export const useApp = create<AppState>()(
       docsOpen: false,
       prevTool: 'brush',
       toolOptions: { ...DEFAULT_TOOL_OPTIONS },
-      panels: { brushes: true, color: true, layers: true, library: false },
+      panels: { brushes: false, color: false, layers: true, library: false },
+      popup: null,
+      fingerMode: 'auto',
       selection: { active: false, bounds: null },
       menuOpen: false,
       openSnapshot: null,
@@ -215,6 +227,7 @@ export const useApp = create<AppState>()(
       },
       setToolOptions: (patch) => set({ toolOptions: { ...get().toolOptions, ...patch } }),
       togglePanel: (k) => set({ panels: { ...get().panels, [k]: !get().panels[k] } }),
+      togglePopup: (p) => set({ popup: get().popup === p ? null : p }),
       set: (patch) => set(patch),
     }),
     {
@@ -227,6 +240,7 @@ export const useApp = create<AppState>()(
         predictive: s.predictive, colorTab: s.colorTab, toolOptions: s.toolOptions, panels: s.panels, paletteSet: s.paletteSet,
         keymap: s.keymap, theme: s.theme, pattern: s.pattern, hudOpen: s.hudOpen,
         recentBrushes: s.recentBrushes, pinnedBrushes: s.pinnedBrushes, wheelCompact: s.wheelCompact,
+        fingerMode: s.fingerMode,
       }),
       // New brush fields get their defaults; removed presets are dropped.
       merge: (persisted, current) => {
@@ -248,7 +262,7 @@ export const useApp = create<AppState>()(
           panels: { ...current.panels, ...(p.panels ?? {}) },
           brushId: valid(p.brushId, current.brushId),
           eraserId: valid(p.eraserId, current.eraserId),
-          recentBrushes: (p.recentBrushes ?? []).filter((id) => brushes[id]),
+          recentBrushes: (p.recentBrushes ?? current.recentBrushes).filter((id) => brushes[id]),
           pinnedBrushes: (p.pinnedBrushes ?? []).filter((id) => brushes[id]),
         };
       },

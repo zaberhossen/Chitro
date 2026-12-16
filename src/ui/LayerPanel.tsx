@@ -3,7 +3,7 @@ import { BLEND_MODES, type BlendMode } from '../engine/document/Document';
 import type { Engine } from '../engine/Engine';
 import { Icon } from './icons';
 import { hexToRgb, rgbToHex, useApp } from './store';
-import { IconBtn, useDismiss } from './Toolbar';
+import { IconBtn, PopupFrame, useDismiss } from './Toolbar';
 
 const BLEND_LABEL: Record<BlendMode, string> = {
   normal: 'Normal', multiply: 'Multiply', screen: 'Screen', overlay: 'Overlay', darken: 'Darken', lighten: 'Lighten',
@@ -15,7 +15,7 @@ const BLEND_LABEL: Record<BlendMode, string> = {
  * Layer editor, top → bottom like every paint app.
  * Engine indices are bottom → top; this component converts.
  */
-export function LayerPanel({ engine, onImport }: { engine: Engine; onImport: () => void }) {
+export function LayerPanel({ engine, onImport, sheet }: { engine: Engine; onImport: () => void; sheet?: boolean }) {
   const layers = useApp((s) => s.layers);
   const activeId = useApp((s) => s.activeLayerId);
   const selectedIds = useApp((s) => s.selectedLayerIds);
@@ -32,11 +32,20 @@ export function LayerPanel({ engine, onImport }: { engine: Engine; onImport: () 
   const activeIdx = layers.findIndex((l) => l.id === activeId);
 
   // Pointer-based reordering (works with pen, mouse and touch, unlike HTML5 DnD).
+  // Fingers long-press first, so a plain swipe still scrolls the list.
   const startDrag = (e: React.PointerEvent, id: string) => {
     if (e.button !== 0 || editing) return;
     const startY = e.clientY;
     let moved = false;
     const el = e.currentTarget as HTMLElement;
+    const touch = e.pointerType === 'touch';
+    let armed = !touch;
+    let timer = 0;
+    const noScroll = (ev: TouchEvent) => { if (armed) ev.preventDefault(); };
+    if (touch) {
+      timer = window.setTimeout(() => { armed = true; setDragId(id); navigator.vibrate?.(10); }, 350);
+      el.addEventListener('touchmove', noScroll, { passive: false });
+    }
     el.setPointerCapture(e.pointerId);
     const rowsY = () => [...listRef.current!.querySelectorAll<HTMLElement>('.layer:not(.background)')].map((r) => {
       const b = r.getBoundingClientRect();
@@ -44,6 +53,7 @@ export function LayerPanel({ engine, onImport }: { engine: Engine; onImport: () 
     });
     const move = (ev: PointerEvent) => {
       if (!moved && Math.abs(ev.clientY - startY) < 5) return;
+      if (!armed) { clearTimeout(timer); return; } // a swipe: let the list scroll
       moved = true;
       setDragId(id);
       const mids = rowsY();
@@ -52,10 +62,14 @@ export function LayerPanel({ engine, onImport }: { engine: Engine; onImport: () 
       setDropIndex(i);
     };
     const up = (ev: PointerEvent) => {
+      clearTimeout(timer);
+      el.removeEventListener('touchmove', noScroll);
       el.removeEventListener('pointermove', move);
       el.removeEventListener('pointerup', up);
       el.removeEventListener('pointercancel', up);
-      if (moved) {
+      if (ev.type === 'pointercancel') {
+        // The browser took the gesture (scroll).
+      } else if (moved) {
         const mids = rowsY();
         let slot = mids.findIndex((m) => ev.clientY < m);
         if (slot < 0) slot = mids.length;
@@ -79,28 +93,29 @@ export function LayerPanel({ engine, onImport }: { engine: Engine; onImport: () 
 
   const act = (fn: () => void) => () => { setMenu(false); fn(); };
 
-  return (
-    <div className="layerpanel panel">
-      <div className="panelhead">
-        <b>Layers</b>
-        <IconBtn icon="plus" label="New layer (Shift+N)" onClick={() => engine.addLayer()} />
-        <IconBtn icon="duplicate" label="Duplicate layer" onClick={() => engine.duplicateLayer()} />
-        <IconBtn icon="trash" label="Delete layer" onClick={() => engine.deleteLayer()} />
-        <div className="pop-anchor" ref={menuRef}>
-          <IconBtn icon="more" label="More layer actions" on={menu} onClick={() => setMenu(!menu)} />
-          {menu && (
-            <div className="popover menu right">
-              <button className="menuitem" disabled={activeIdx <= 0} onClick={act(() => engine.mergeDown())}><span>Merge down</span></button>
-              <button className="menuitem" onClick={act(() => engine.mergeVisible())}><span>Merge visible</span></button>
-              <button className="menuitem" onClick={act(() => engine.flattenImage())}><span>Flatten image</span></button>
-              <hr />
-              <button className="menuitem" disabled={active?.empty} onClick={act(() => engine.clear())}><span>Clear layer</span><kbd>Del</kbd></button>
-              <button className="menuitem" onClick={act(onImport)}><span>Import image as layer…</span></button>
-            </div>
-          )}
-        </div>
+  const actions = (
+    <>
+      <IconBtn icon="plus" label="New layer (Shift+N)" onClick={() => engine.addLayer()} />
+      <IconBtn icon="duplicate" label="Duplicate layer" onClick={() => engine.duplicateLayer()} />
+      <IconBtn icon="trash" label="Delete layer" onClick={() => engine.deleteLayer()} />
+      <div className="pop-anchor" ref={menuRef}>
+        <IconBtn icon="more" label="More layer actions" on={menu} onClick={() => setMenu(!menu)} />
+        {menu && (
+          <div className="popover menu right">
+            <button className="menuitem" disabled={activeIdx <= 0} onClick={act(() => engine.mergeDown())}><span>Merge down</span></button>
+            <button className="menuitem" onClick={act(() => engine.mergeVisible())}><span>Merge visible</span></button>
+            <button className="menuitem" onClick={act(() => engine.flattenImage())}><span>Flatten image</span></button>
+            <hr />
+            <button className="menuitem" disabled={active?.empty} onClick={act(() => engine.clear())}><span>Clear layer</span><kbd>Del</kbd></button>
+            <button className="menuitem" onClick={act(onImport)}><span>Import image as layer…</span></button>
+          </div>
+        )}
       </div>
+    </>
+  );
 
+  const body = (
+    <>
       {active && (
         <div className="layerprops">
           <div className="propsrow">
@@ -167,6 +182,18 @@ export function LayerPanel({ engine, onImport }: { engine: Engine; onImport: () 
           <div className="layermeta"><span className="name">Background</span></div>
         </div>
       </div>
+    </>
+  );
+
+  if (sheet) return <PopupFrame title="Layers" className="pp-layers" actions={<span className="pp-actions">{actions}</span>}>{body}</PopupFrame>;
+  return (
+    <div className="layerpanel panel">
+      <div className="panelhead">
+        <b>Layers</b>
+        {actions}
+        <IconBtn icon="close" label="Close layers" onClick={() => useApp.getState().togglePanel('layers')} />
+      </div>
+      {body}
     </div>
   );
 }

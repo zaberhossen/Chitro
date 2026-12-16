@@ -5,8 +5,8 @@ import type { DocSnapshot } from '../engine/io/snapshot';
 import { applySnapshot } from '../engine/io/snapshotIO';
 import { TimelapseRecorder } from '../engine/timelapse/Recorder';
 import { BrushEditor } from './BrushEditor';
-import { BrushLibrary, BrushPalette } from './BrushPanel';
-import { ColorEditor } from './ColorEditor';
+import { BrushesPanel } from './BrushPanel';
+import { ColorPanel } from './ColorEditor';
 import { ToolOptionsBar } from './ToolOptionsBar';
 import { DocsDialog, type NewDocSpec } from './DocsDialog';
 import { ExportDialog, ShortcutsDialog, SizeDialog, TimelapseDialog } from './Dialogs';
@@ -17,7 +17,10 @@ import { LayerPanel } from './LayerPanel';
 import { ToolWheel } from './ToolWheel';
 import { installShortcuts } from './shortcuts';
 import { useApp } from './store';
-import { Toolbar } from './Toolbar';
+import { MenuPanel, PrecisionPanel, StatusBar, usePopupDismiss } from './Toolbar';
+import { AdjustSheet, ToolDock, ToolsSheet } from './ToolDock';
+import { Icon } from './icons';
+import { isPhone, useIsPhone } from './layout';
 import { deskColor, useResolvedTheme } from './theme';
 
 const LAST_DOC = 'graphite:lastDoc';
@@ -147,8 +150,15 @@ function Workspace({ session, store, saverRef, onOpen, onNew }: {
   const docsOpen = useApp((s) => s.docsOpen);
   const dialog = useApp((s) => s.dialog);
   const editorOpen = useApp((s) => s.editorOpen);
-  const panels = useApp((s) => s.panels);
+  const layersOpen = useApp((s) => s.panels.layers);
+  const popup = useApp((s) => s.popup);
   const hudOpen = useApp((s) => s.hudOpen);
+  const phone = useIsPhone();
+  usePopupDismiss();
+  // Small screens start with the canvas clear; the layers panel is one tap away.
+  useEffect(() => {
+    if (innerWidth < 1000 || isPhone()) useApp.getState().set({ panels: { ...useApp.getState().panels, layers: false } });
+  }, []);
   const theme = useResolvedTheme();
   const fileRef = useRef<HTMLInputElement>(null);
   const importFile = useCallback(async (file: File | Blob, name = 'Image') => {
@@ -215,6 +225,7 @@ function Workspace({ session, store, saverRef, onOpen, onNew }: {
     e.setStabilizer(s0.stabilizer);
     e.setPressureCurve(s0.firmness);
     e.setPredictive(s0.predictive);
+    e.setFingerMode(s0.fingerMode);
     e.setToolOptions(s0.toolOptions);
     e.setInfinite(!!session.infinite);
     e.setPattern(s0.pattern.kind, s0.pattern.spacing);
@@ -228,6 +239,7 @@ function Workspace({ session, store, saverRef, onOpen, onNew }: {
       if (s.stabilizer !== prev.stabilizer) e.setStabilizer(s.stabilizer);
       if (s.firmness !== prev.firmness) e.setPressureCurve(s.firmness);
       if (s.predictive !== prev.predictive) e.setPredictive(s.predictive);
+      if (s.fingerMode !== prev.fingerMode) e.setFingerMode(s.fingerMode);
       if (s.toolOptions !== prev.toolOptions) e.setToolOptions(s.toolOptions);
       if (s.pattern !== prev.pattern) e.setPattern(s.pattern.kind, s.pattern.spacing);
       if (s.infinite !== prev.infinite && s.infinite !== e.infinite) {
@@ -335,24 +347,29 @@ function Workspace({ session, store, saverRef, onOpen, onNew }: {
   useEffect(() => { engine?.setBackdrop(deskColor()); }, [engine, theme]);
 
   return (
-    <div className="app">
+    <div className={`app ${phone ? 'is-phone' : 'is-tablet'}`}>
       <canvas ref={canvasRef} className="stage" />
       {engine && !uiHidden && (
         <>
-          <Toolbar engine={engine} onImport={openImport} />
+          <StatusBar engine={engine} />
           <ToolOptionsBar engine={engine} />
-          <div className="leftcol">
-            {panels.brushes && <BrushPalette />}
-            {panels.library && <BrushLibrary />}
-            {editorOpen && <BrushEditor />}
-          </div>
-          <div className="rightcol">
-            {panels.color && <ColorEditor />}
-            {panels.layers && <LayerPanel engine={engine} onImport={openImport} />}
-          </div>
-          <ToolWheel />
+          <ToolDock />
+          {!phone && <ToolWheel />}
+          {!phone && layersOpen && <LayerPanel engine={engine} onImport={openImport} />}
+          {editorOpen && <BrushEditor />}
+          {popup === 'brushes' && <BrushesPanel />}
+          {popup === 'color' && phone && <ColorPanel />}
+          {popup === 'precision' && <PrecisionPanel />}
+          {popup === 'menu' && <MenuPanel engine={engine} onImport={openImport} />}
+          {popup === 'layers' && phone && <LayerPanel engine={engine} onImport={openImport} sheet />}
+          {popup === 'tools' && <ToolsSheet />}
+          {popup === 'adjust' && <AdjustSheet />}
           {hudOpen && <Hud />}
         </>
+      )}
+      {engine && uiHidden && (
+        <button className="show-ui" title="Show the interface (Tab)" aria-label="Show the interface"
+          onClick={() => useApp.getState().set({ uiHidden: false })}><Icon name="showUI" size={20} /></button>
       )}
       <input ref={fileRef} type="file" accept="image/*" hidden
         onChange={(ev) => { const f = ev.target.files?.[0]; if (f) void importFile(f, f.name); ev.target.value = ''; }} />

@@ -14,7 +14,7 @@ page.on('console', (m) => { if (['error'].includes(m.type())) errors.push(`[${m.
 page.on('pageerror', (e) => errors.push(`[pageerror] ${e.message}`));
 await page.addInitScript(() => localStorage.removeItem('graphite:settings'));
 await page.goto(url + '?new&w=1200&h=800&bench');
-await page.waitForSelector('.layerpanel');
+await page.waitForSelector('.statusbar');
 await page.waitForFunction(() => window.__bench);
 await page.keyboard.press('1');
 const cdp = await ctx.newCDPSession(page);
@@ -27,7 +27,7 @@ async function stroke(pts) {
 const seg = (x0, y0, x1, y1, n = 30) => Array.from({ length: n }, (_, i) => { const t = i / (n - 1); return [x0 + (x1 - x0) * t, y0 + (y1 - y0) * t]; });
 const shot = (n) => page.screenshot({ path: `${out}/${n}.png` });
 const wait = (ms) => page.waitForTimeout(ms);
-const hex = async (h) => { const i = page.locator('.hexrow input').first(); await i.fill(h); await i.press('Enter'); };
+const hex = async (h) => { if (!(await page.locator('.pp-color').count())) { await page.keyboard.press('Escape'); await page.locator('.tw-color').click(); } const i = page.locator('.hexrow input').first(); await i.fill(h); await i.press('Enter'); await page.keyboard.press('Escape'); };
 const menu = async (label) => { await page.getByRole('button', { name: 'Menu', exact: true }).click(); await page.locator('.menuitem', { hasText: label }).first().click(); };
 const doc = () => page.evaluate(() => { const e = window.__bench.engine; return { w: e.doc.width, h: e.doc.height, layers: e.layers.map((l) => `${l.name}:${l.blend}:${l.visible ? 'v' : 'h'}`) }; });
 const ok = (cond, msg) => { if (!cond) errors.push(`[check] ${msg}`); console.log(cond ? '✓' : '✗', msg); };
@@ -35,7 +35,7 @@ const box = await page.locator('canvas').boundingBox();
 const X = (x) => box.x + 200 + x, Y = (y) => box.y + 120 + y;
 
 // Content: two layers, the top one multiply + renamed via props.
-await page.locator('.pal-set').selectOption('Paint');
+await (async () => { for (let i = 0; i < 3 && !(await page.locator('.pp-brushes').count()); i++) await page.locator('.rail-btn').first().click(); })(); await page.locator('.pp-brushes .chips button').filter({ hasText: new RegExp(`^${'Paint'}$`) }).first().click();
 await hex('#2e7dd7');
 await stroke(seg(X(0), Y(100), X(700), Y(300)));
 await page.keyboard.press('Shift+N');

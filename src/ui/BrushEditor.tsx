@@ -4,6 +4,7 @@ import { STAMP_LABELS, type StampId } from '../engine/brush/stamps';
 import { isDirect, screenCell, type BrushEngine, type BrushSettings } from '../engine/brush/types';
 import { PressureCurve } from '../engine/input/pressure';
 import { DabPreview, fmtSize, SizeSlider } from './BrushPanel';
+import { Icon } from './icons';
 import { activePresetId, useApp } from './store';
 
 const ENGINE_LABELS: Record<BrushEngine, string> = {
@@ -59,7 +60,7 @@ export function BrushEditor() {
       <div className="edhead">
         <DabPreview s={b} />
         <b>{preset?.name ?? 'Brush'}</b>
-        <button onClick={() => s.set({ editorOpen: false })} title="Close">✕</button>
+        <button className="x" onClick={() => s.set({ editorOpen: false })} aria-label="Close" title="Close"><Icon name="close" size={16} /></button>
       </div>
 
       <Section title="Type">

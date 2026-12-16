@@ -10,7 +10,7 @@ await page.addInitScript(() => {
   localStorage.setItem('graphite:settings', JSON.stringify({ version: 2, state: { brushId: 'pencil', brushes: { pencil: { size: 2.2, opacity: 0.88 } } } }));
 });
 await page.goto(url + '?new&w=1600&h=1200');
-await page.waitForSelector('.layerpanel');
+await page.waitForSelector('.statusbar');
 await page.keyboard.press('1');
 const cdp = await ctx.newCDPSession(page);
 const pen = (type, x, y, force) => cdp.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, pointerType: 'pen', force });

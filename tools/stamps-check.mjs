@@ -5,7 +5,7 @@ const browser = await chromium.launch({ executablePath: '/Applications/Google Ch
 const ctx = await browser.newContext({ viewport: { width: 1500, height: 950 }, deviceScaleFactor: 1 });
 const page = await ctx.newPage();
 await page.goto(url + '?new&w=1400&h=900');
-await page.waitForSelector('.layerpanel');
+await page.waitForSelector('.statusbar');
 await page.keyboard.press('1');
 const cdp = await ctx.newCDPSession(page);
 const pen = (type, x, y, force) => cdp.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, pointerType: 'pen', force });

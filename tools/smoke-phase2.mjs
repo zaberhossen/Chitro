@@ -13,7 +13,7 @@ page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) errors.
 page.on('pageerror', (e) => errors.push(`[pageerror] ${e.message}`));
 await page.addInitScript(() => localStorage.removeItem('graphite:settings'));
 await page.goto(url + '?new&w=1300&h=940');
-await page.waitForSelector('.layerpanel');
+await page.waitForSelector('.statusbar');
 await page.keyboard.press('1');
 const cdp = await ctx.newCDPSession(page);
 const pen = (type, x, y, force, tiltX = 0, tiltY = 0) => cdp.send('Input.dispatchMouseEvent', {
@@ -27,7 +27,7 @@ async function stroke(pts, tilt = [0, 0], step = 0) {
 const seg = (x0, y0, x1, y1, n = 40, p = (t) => 0.3 + 0.7 * Math.sin(t * Math.PI)) =>
   Array.from({ length: n }, (_, i) => { const t = i / (n - 1); return [x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, p(t)]; });
 const pick = (name) => page.getByRole('button', { name, exact: true }).first().click();
-const hex = async (h) => { const i = page.locator('.hexrow input').first(); await i.fill(h); await i.press('Enter'); };
+const hex = async (h) => { if (!(await page.locator('.pp-color').count())) { await page.keyboard.press('Escape'); await page.locator('.tw-color').click(); } const i = page.locator('.hexrow input').first(); await i.fill(h); await i.press('Enter'); await page.keyboard.press('Escape'); };
 const shot = (n) => page.screenshot({ path: `${out}/${n}.png` });
 const canvasBox = await page.locator('canvas').boundingBox();
 const X = (x) => canvasBox.x + 300 + x * 0.95, Y = (y) => canvasBox.y + 60 + y;

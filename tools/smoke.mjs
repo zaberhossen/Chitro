@@ -41,11 +41,12 @@ const wave = (x0, y0, len, amp, n = 120) =>
 
 // Brushes live in per-set palettes now: switch sets until the tile shows up.
 async function chooseBrush(name) {
-  const sets = await page.locator('.pal-set option').allTextContents();
+  for (let i = 0; i < 3 && !(await page.locator('.pp-brushes').count()); i++) await page.locator('.rail-btn').first().click();
+  const sets = await page.locator('.pp-brushes .chips button').allTextContents();
   for (const set of sets) {
-    await page.locator('.pal-set').selectOption(set);
+    await page.locator('.pp-brushes .chips button').filter({ hasText: new RegExp(`^${set}$`) }).first().click();
     const t = page.locator('.tile').filter({ has: page.locator('span', { hasText: new RegExp(`^${name}$`) }) }).first();
-    if (await t.count()) return t.click();
+    if (await t.count()) { await t.click(); return page.keyboard.press('Escape'); }
   }
   throw new Error(`brush ${name} not found`);
 }

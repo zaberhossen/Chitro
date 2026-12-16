@@ -13,7 +13,7 @@ page.on('console', (m) => { if (m.type() === 'error') errors.push(`[console] ${m
 page.on('pageerror', (e) => errors.push(`[pageerror] ${e.message}`));
 await page.addInitScript(() => localStorage.removeItem('graphite:settings'));
 await page.goto(url + '?new&infinite&bench');
-await page.waitForSelector('.layerpanel');
+await page.waitForSelector('.statusbar');
 await page.waitForFunction(() => window.__bench);
 const cdp = await ctx.newCDPSession(page);
 const pen = (type, x, y, force = 0.8) => cdp.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, pointerType: 'pen', force });
