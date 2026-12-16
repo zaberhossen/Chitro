@@ -1,13 +1,10 @@
 // Draws every textured brush at 100% zoom as a zigzag + loop, for visual review.
-import { chromium } from 'playwright-core';
-const url = process.argv[2] ?? 'http://localhost:5199/';
-const browser = await chromium.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--use-angle=metal'] });
-const ctx = await browser.newContext({ viewport: { width: 1500, height: 950 }, deviceScaleFactor: 1 });
-const page = await ctx.newPage();
-await page.goto(url + '?new&w=1400&h=900');
-await page.waitForSelector('.statusbar');
+// Usage: node tools/stamps-check.mjs [url] [outDir]
+import { launch, ready, outDir, chooseBrush, historySteps, ok, finish } from './lib/ui.mjs';
+const out = outDir('/tmp/sketch-smoke1');
+const { browser, page, cdp, errors } = await launch({ width: 1500, height: 950 });
+await ready(page, '?new&w=1400&h=900&bench');
 await page.keyboard.press('1');
-const cdp = await ctx.newCDPSession(page);
 const pen = (type, x, y, force) => cdp.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, pointerType: 'pen', force });
 async function stroke(pts) {
   await pen('mousePressed', ...pts[0]);
@@ -16,7 +13,8 @@ async function stroke(pts) {
 }
 const names = ['Pencil', 'Ink Pen', 'Calligraphy', 'Paintbrush', 'Chalk', 'Charcoal', 'Spray', 'Watercolor'];
 for (let i = 0; i < names.length; i++) {
-  await page.getByRole('button', { name: names[i], exact: true }).first().click();
+  await chooseBrush(page, names[i]);
+  await page.keyboard.press('Tab'); // hide the UI so it doesn't cover the strokes
   const x0 = 330 + (i % 4) * 230, y0 = 130 + Math.floor(i / 4) * 330;
   const pts = [];
   for (let k = 0; k <= 120; k++) {
@@ -26,9 +24,13 @@ for (let i = 0; i < names.length; i++) {
     const y = t < 0.5 ? y0 + t * 300 : y0 + 220 + Math.sin((t - 0.5) * 4 * Math.PI) * 50;
     pts.push([x, y, 0.2 + 0.8 * Math.sin(t * Math.PI)]);
   }
+  const h = await historySteps(page);
   await stroke(pts);
+  ok((await historySteps(page)) === h + 1, `${names[i]} stroke commits`);
+  if (i < names.length - 1) await page.keyboard.press('Tab');
 }
-await page.keyboard.press('Tab');
 await page.waitForTimeout(200);
-await page.screenshot({ path: '/tmp/sketch-smoke1/stamps.png' });
-await browser.close();
+await page.screenshot({ path: `${out}/stamps.png` });
+console.log('wrote', `${out}/stamps.png`);
+ok(!errors.length, `no page errors ${errors.join(' | ')}`);
+await finish(browser);

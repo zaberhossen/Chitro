@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://zaberhossen.github.io/Chitro/"><b>Open the live demo →</b></a>
+  <a href="https://zaber.com.bd/chitro/"><b>Open the live demo →</b></a>
 </p>
 
 <p align="center">

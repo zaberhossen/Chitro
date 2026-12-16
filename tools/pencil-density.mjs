@@ -1,10 +1,7 @@
 // Measures how dark each pencil gets at fixed pen pressures (peak darkness across the stroke).
 // Usage: node tools/pencil-density.mjs [url]
-import { chromium } from 'playwright-core';
-const url = process.argv[2] ?? 'http://localhost:5199/';
-const browser = await chromium.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--use-angle=metal'] });
-const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 }, deviceScaleFactor: 1 });
-const page = await ctx.newPage();
+import { launch, ready, chooseBrush, ok, finish } from './lib/ui.mjs';
+const { browser, page, cdp, errors } = await launch({ width: 1400, height: 900 });
 // SIZE / OPACITY env override every tested pencil (e.g. SIZE=2.2 OPACITY=0.88).
 const over = {};
 if (process.env.SIZE) over.size = +process.env.SIZE;
@@ -15,22 +12,22 @@ await page.addInitScript((over) => {
   const ids = ['pencil', 'pencil-hard', 'pencil-soft', 'colored-pencil'];
   localStorage.setItem('graphite:settings', JSON.stringify({ version: 2, state: { brushes: Object.fromEntries(ids.map((i) => [i, over])) } }));
 }, over);
-await page.goto(url + '?new&w=1200&h=800');
-await page.waitForSelector('.statusbar');
+await ready(page, '?new&w=1200&h=800');
 await page.keyboard.press('1');
-const cdp = await ctx.newCDPSession(page);
 const pen = (type, x, y, force) => cdp.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, pointerType: 'pen', force, tiltX: +(process.env.TILT ?? 0), tiltY: 0 });
 const brushes = (process.env.BRUSHES ?? 'Pencil,Hard Pencil,Soft Pencil,Colored Pencil').split(',');
 const pressures = [0.2, 0.4, 0.6, 0.8, 1.0];
 const rows = [];
 for (let b = 0; b < brushes.length; b++) {
-  await page.getByRole('button', { name: brushes[b], exact: true }).first().click();
+  await chooseBrush(page, brushes[b]);
+  await page.keyboard.press('Tab'); // hide the UI so the panels don't cover the strokes
   for (let i = 0; i < pressures.length; i++) {
     const x0 = 420 + i * 150, y = 150 + b * 120;
     await pen('mousePressed', x0, y, pressures[i]);
     for (let k = 1; k <= 30; k++) await pen('mouseMoved', x0 + k * 4, y, pressures[i]);
     await pen('mouseReleased', x0 + 120, y, 0);
   }
+  if (b < brushes.length - 1) await page.keyboard.press('Tab');
 }
 await page.mouse.move(5, 895);
 await page.waitForTimeout(150);
@@ -54,4 +51,6 @@ const res = await page.evaluate(async ({ b64, n, m }) => {
 console.log('pressure      ' + pressures.map((p) => String(p).padStart(5)).join(''));
 brushes.forEach((b, i) => console.log(b.padEnd(14) + res[i].map((v) => (v + '%').padStart(5)).join('')));
 await page.screenshot({ path: '/tmp/pencil-density.png' });
-await browser.close();
+ok(res.every((row) => row.some((v) => v > 0)), 'every pencil left a measurable mark');
+ok(!errors.length, `no page errors ${errors.join(' | ')}`);
+await finish(browser);

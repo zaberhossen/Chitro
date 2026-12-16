@@ -1,40 +1,25 @@
 // Infinite canvas, background patterns, themes. Also writes README screenshots with SHOTS=1.
 // Usage: node tools/smoke-infinite.mjs [url] [outDir]
-import { chromium } from 'playwright-core';
 import fs from 'node:fs';
-const url = process.argv[2] ?? 'http://localhost:5199/';
-const out = process.argv[3] ?? '/tmp/sketch-infinite';
-fs.mkdirSync(out, { recursive: true });
-const browser = await chromium.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--use-angle=metal'] });
-const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, acceptDownloads: true });
-const page = await ctx.newPage();
-const errors = [];
-page.on('console', (m) => { if (m.type() === 'error') errors.push(`[console] ${m.text()}`); });
-page.on('pageerror', (e) => errors.push(`[pageerror] ${e.message}`));
-await page.addInitScript(() => localStorage.removeItem('graphite:settings'));
-await page.goto(url + '?new&infinite&bench');
-await page.waitForSelector('.statusbar');
-await page.waitForFunction(() => window.__bench);
-const cdp = await ctx.newCDPSession(page);
-const pen = (type, x, y, force = 0.8) => cdp.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, pointerType: 'pen', force });
-async function stroke(pts) {
-  await pen('mousePressed', pts[0][0], pts[0][1]);
-  for (const p of pts.slice(1)) await pen('mouseMoved', p[0], p[1]);
-  await pen('mouseReleased', pts.at(-1)[0], pts.at(-1)[1], 0);
-}
+import { launch, ready, outDir, ok, finish, pen, precision, openMenu, dismiss } from './lib/ui.mjs';
+
+const out = outDir('/tmp/sketch-infinite');
+const { browser, page, cdp, errors } = await launch({ width: 1440, height: 900, dpr: 2, downloads: true });
+// Fresh settings for this run only (not on the reload at the end, which checks they persisted).
+await page.addInitScript(() => { if (!sessionStorage.getItem('smoke')) { localStorage.removeItem('graphite:settings'); sessionStorage.setItem('smoke', '1'); } });
+await ready(page, '?new&infinite&bench');
+const p = pen(cdp);
+const stroke = (pts) => p.stroke(pts.map(([x, y]) => [x, y, 0.8]));
 const curve = (cx, cy, rx, ry, a0, a1, n = 60) => Array.from({ length: n }, (_, i) => { const t = a0 + (a1 - a0) * i / (n - 1); return [cx + Math.cos(t) * rx, cy + Math.sin(t) * ry]; });
 const wait = (ms) => page.waitForTimeout(ms);
-const ok = (cond, msg) => { if (!cond) errors.push(`[check] ${msg}`); console.log(cond ? '✓' : '✗', msg); };
 const doc = () => page.evaluate(() => {
   const e = window.__bench.engine;
   return { w: e.doc.width, h: e.doc.height, ox: e.doc.originX, oy: e.doc.originY, tiles: e.layers.reduce((n, l) => n + l.tiles.size, 0), bounds: e.tileBounds(), zoom: e.viewport.zoom };
 });
-const setStore = (patch) => page.evaluate((p) => window.__bench.engine && document.dispatchEvent(new CustomEvent('x')) && p, patch);
 
 const d0 = await doc();
 console.log('start', d0);
 ok(Math.abs(d0.zoom - 1) < 0.01, 'infinite canvas opens at 100%');
-const canvasPx = await page.evaluate(() => { const c = document.querySelector('canvas'); const r = c.getBoundingClientRect(); return { w: r.width, h: r.height }; });
 
 // 1. draw in the middle
 await stroke(curve(720, 470, 160, 90, Math.PI, Math.PI * 2.6));
@@ -73,16 +58,18 @@ await page.keyboard.press('Meta+Shift+z');
 await wait(150);
 ok((await doc()).tiles === d4.tiles, 'redo restores both');
 
-// 5. pattern + theme via the paper popover
-await page.getByRole('button', { name: 'Background & infinite canvas' }).click();
-await page.getByRole('radio', { name: 'Dots' }).click();
-await page.keyboard.press('Escape');
+// 5. pattern via Precision → Background, theme via Menu → Theme
+await precision.pattern(page, 'Dots');
 const pat = await page.evaluate(() => window.__bench.engine.renderer.pattern.kind);
 ok(pat === 'dots', 'dots pattern on');
-await page.getByRole('button', { name: /Switch to (light|dark) mode/ }).click();
+const theme0 = await page.evaluate(() => document.documentElement.dataset.theme);
+const want = theme0 === 'dark' ? 'Light' : 'Dark';
+await openMenu(page);
+await page.getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: want }).click();
+await dismiss(page);
 await wait(100);
 const theme1 = await page.evaluate(() => document.documentElement.dataset.theme);
-ok(!!theme1, `theme toggles (${theme1})`);
+ok(theme1 === want.toLowerCase(), `Menu → Theme switches ${theme0} → ${theme1}`);
 
 // 6. fit frames the drawing; export PNG is the drawing, not the canvas
 await page.keyboard.press('f');
@@ -113,14 +100,14 @@ for (let i = 0; i < 11; i++) await page.keyboard.press('Meta+z');
 // 7. save + reload keeps it infinite and the content
 await page.keyboard.press('Meta+s');
 await wait(1200);
-await page.goto(url + '?bench');
-await page.waitForFunction(() => window.__bench);
+await ready(page, '?bench');
 await wait(800);
 const d7 = await doc();
 ok(await page.evaluate(() => window.__bench.engine.infinite), 'reloaded as infinite');
+ok(await page.evaluate(() => window.__bench.engine.renderer.pattern.kind) === 'dots', 'dots pattern persisted');
+ok(await page.evaluate(() => document.documentElement.dataset.theme) === theme1, 'theme persisted');
 ok(d7.tiles === d6.tiles && d7.w >= d6.w, `reload keeps content (${d7.tiles} tiles, ${d7.w}×${d7.h})`);
 await page.screenshot({ path: `${out}/infinite.png` });
 
-console.log(errors.length ? `\n${errors.length} problem(s):\n${errors.join('\n')}` : '\nno errors');
-await browser.close();
-process.exit(errors.length ? 1 : 0);
+ok(!errors.length, `no page / console errors ${errors.join(' | ')}`);
+await finish(browser);

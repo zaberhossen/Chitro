@@ -1,14 +1,11 @@
 // Draws every "Ink Studio" brush as a zigzag with a pressure taper (like a
 // brush sample sheet) and saves docs/ink-studio.png. Usage: node tools/ink-sheet.mjs [url] [out.png]
-import { chromium } from 'playwright-core';
-const url = process.argv[2] ?? 'http://localhost:5199/';
+// (pass an out.png outside docs/ for a dry run; the default overwrites the README image)
+import { launch, ready, ok, finish } from './lib/ui.mjs';
 const outPath = process.argv[3] ?? new URL('../docs/ink-studio.png', import.meta.url).pathname;
-const browser = await chromium.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--use-angle=metal'] });
-const ctx = await browser.newContext({ viewport: { width: 1200, height: 1500 }, deviceScaleFactor: 1 });
-const page = await ctx.newPage();
+const { browser, page, cdp, errors } = await launch({ width: 1200, height: 1500 });
 await page.addInitScript(() => localStorage.clear());
-await page.goto(url + '?new&w=1200&h=1500&bench');
-await page.waitForFunction(() => window.__bench);
+await ready(page, '?new&w=1200&h=1500&bench');
 await page.keyboard.press('1');
 const brushes = await page.evaluate(async () => {
   const m = await import('/src/engine/brush/presets.ts');
@@ -19,7 +16,6 @@ const brushes = await page.evaluate(async () => {
 });
 await page.keyboard.press('Tab'); // hide UI
 await page.waitForTimeout(200);
-const cdp = await ctx.newCDPSession(page);
 const pen = (type, x, y, force) => cdp.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, pointerType: 'pen', force });
 // Zigzag like a sample sheet: three Zs, then a long tail up and to the right.
 const poly = [[0, 46], [62, 6], [34, 70], [118, 14], [90, 78], [176, 22], [150, 86], [330, -20]];
@@ -57,8 +53,11 @@ for (let i = 0; i < brushes.length; i++) {
   }, [brushes[i], ox, oy + 112]);
 }
 await page.mouse.move(5, 5);
-await page.evaluate(() => document.querySelectorAll('.app > div').forEach((d) => { if (d.style.borderRadius === '50%') d.style.display = 'none'; }));
+// Hide the one 'show interface' button that stays visible with the UI hidden.
+await page.evaluate(() => document.querySelectorAll('.show-ui').forEach((d) => { d.style.display = 'none'; }));
 await page.waitForTimeout(300);
 await page.screenshot({ path: outPath });
-await browser.close();
 console.log('wrote', outPath, brushes.length, 'brushes');
+ok(brushes.length > 0, `drew ${brushes.length} Ink Studio brushes`);
+ok(!errors.length, `no page errors ${errors.join(' | ')}`);
+await finish(browser);

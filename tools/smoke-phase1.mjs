@@ -1,120 +1,127 @@
-// Phase 1 browser check: layers, stamps, visibility, reorder, undo, autosave + reload, export.
+// Phase 1 browser check: layers, stamps, visibility, reorder, undo, opacity,
+// eyedropper, autosave + reload, PNG export, gallery.
 // Usage: node tools/smoke-phase1.mjs [url] [outDir]
-import { chromium } from 'playwright-core';
 import fs from 'node:fs';
+import {
+  launch, ready, outDir, ok, finish, step, pen, wait, chooseBrush, setColor, getColor, menu,
+  layerNames, layerRows, newLayer, setLayerOpacity, historySteps, activeTool,
+} from './lib/ui.mjs';
 
-const url = process.argv[2] ?? 'http://localhost:5199/';
-const out = process.argv[3] ?? '/tmp/sketch-smoke1';
-fs.mkdirSync(out, { recursive: true });
-
-const browser = await chromium.launch({
-  executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-  headless: true,
-  args: ['--enable-gpu', '--use-angle=metal', '--ignore-gpu-blocklist'],
-});
-const ctx = await browser.newContext({ viewport: { width: 1500, height: 950 }, deviceScaleFactor: 2, acceptDownloads: true });
-const page = await ctx.newPage();
-const errors = [];
-page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) errors.push(`[${m.type()}] ${m.text()}`); });
-page.on('pageerror', (e) => errors.push(`[pageerror] ${e.message}`));
-await page.goto(url + '?new');
-await page.waitForSelector('.statusbar');
-const cdp = await ctx.newCDPSession(page);
-const pen = (type, x, y, force) => cdp.send('Input.dispatchMouseEvent', {
-  type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, pointerType: 'pen', force, tiltX: 10, tiltY: 5,
-});
-async function stroke(pts) {
-  await pen('mousePressed', pts[0][0], pts[0][1], pts[0][2]);
-  for (const p of pts.slice(1)) await pen('mouseMoved', p[0], p[1], p[2]);
-  await pen('mouseReleased', pts.at(-1)[0], pts.at(-1)[1], 0);
-}
+const out = outDir('/tmp/sketch-smoke1');
+const { browser, page, cdp, errors } = await launch({ width: 1500, height: 950, dpr: 2, downloads: true });
+await ready(page, '?new&bench');
+const p = pen(cdp, { tiltX: 10, tiltY: 5 });
 const wave = (x0, y0, len, amp, n = 90) => Array.from({ length: n }, (_, i) => {
   const t = i / (n - 1);
   return [x0 + t * len, y0 + Math.sin(t * Math.PI * 2) * amp, 0.15 + Math.sin(t * Math.PI) * 0.8];
 });
 const shot = (n) => page.screenshot({ path: `${out}/${n}.png` });
-const layerNames = () => page.locator('.layer .name').allInnerTexts();
-const setColor = async (hex) => { if (!(await page.locator('.pp-color').count())) { await page.keyboard.press('Escape'); await page.locator('.tw-color').click(); } const i = page.locator('.hexrow input'); await i.fill(hex); await i.press('Enter'); await page.keyboard.press('Escape'); };
+const engineLayers = () => page.evaluate(() => window.__bench.engine.layers.map((l) => ({ name: l.name, visible: l.visible, opacity: l.opacity })));
 
 // Layer 1: big filled blob with the soft brush (red)
-await setColor('#d64545');
-await page.getByRole('button', { name: 'Soft Brush' }).click();
-for (let k = 0; k < 6; k++) await stroke(wave(450, 300 + k * 30, 500, 20));
+await setColor(page, '#d64545');
+ok((await getColor(page)) === '#d64545', 'hex field sets the colour');
+await chooseBrush(page, 'Soft Brush');
+const h0 = await historySteps(page);
+for (let k = 0; k < 6; k++) await p.stroke(wave(450, 300 + k * 30, 500, 20));
+ok((await historySteps(page)) === h0 + 6, 'six soft-brush strokes → six undo steps');
 
 // Layer 2: stamp brushes (blue) on top
-await page.locator('.layer-actions button[title^="New layer"]').click();
-await setColor('#2e7dd7');
-const stamps = ['Calligraphy', 'Dry Brush', 'Chalk', 'Charcoal', 'Spray'];
+await newLayer(page);
+ok((await layerRows(page).count()) === 2, 'New layer adds a second layer');
+await setColor(page, '#2e7dd7');
+const stamps = ['Calligraphy', 'Dry Ink', 'Chalk', 'Charcoal', 'Spray'];
 let y = 220;
 for (const name of stamps) {
-  await page.getByRole('button', { name, exact: true }).click();
-  await stroke(wave(380, y, 700, 30));
+  await step(`stamp ${name}`, async () => {
+    await chooseBrush(page, name);
+    const h = await historySteps(page);
+    await p.stroke(wave(380, y, 700, 30));
+    ok((await historySteps(page)) === h + 1, `${name} stroke commits`);
+  });
   y += 95;
 }
-await page.waitForTimeout(600); // thumbnails
+await wait(page, 600); // thumbnails
 await shot('1-two-layers');
-console.log('layers:', await layerNames());
+const names0 = await layerNames(page);
+console.log('layers:', names0);
+ok(names0.length === 2 && names0[0] !== names0[1], `two distinctly named layers (${names0.join(', ')})`);
+ok(await layerRows(page).first().locator('.thumb img').count() === 1, 'top layer row has a thumbnail');
 
 // Hide layer 2, then show it again
-const eye = page.locator('.layer .eye').first();
+const eye = layerRows(page).first().locator('.eye');
 await eye.click();
-await page.waitForTimeout(200);
+await wait(page, 200);
+ok((await engineLayers()).at(-1).visible === false && (await eye.getAttribute('class')).includes('off'), 'eye hides the top layer');
 await shot('2-top-hidden');
 await eye.click();
+ok((await engineLayers()).at(-1).visible === true, 'eye shows it again');
 
-// Move "Layer 1" (red) above "Layer 2" by dragging its row up
-const rows = page.locator('.layers .layer:not(.background)');
-const b1 = await rows.nth(1).boundingBox();
-const b0 = await rows.nth(0).boundingBox();
+// Move the lower layer above the top one by dragging its row up
+const b1 = await layerRows(page).nth(1).boundingBox();
+const b0 = await layerRows(page).nth(0).boundingBox();
 await page.mouse.move(b1.x + 120, b1.y + b1.height / 2);
 await page.mouse.down();
 await page.mouse.move(b0.x + 120, b0.y + 4, { steps: 8 });
 await page.mouse.up();
-await page.waitForTimeout(200);
-console.log('after reorder:', await layerNames());
+await wait(page, 200);
+const names1 = await layerNames(page);
+console.log('after reorder:', names1);
+ok(names1[0] === names0[1] && names1[1] === names0[0], 'dragging a row reorders the layers');
 await shot('3-reordered');
 
-// Undo reorder, lower layer-2 opacity
+// Undo reorder, lower the top layer's opacity
 await page.keyboard.press('Meta+z');
-await page.locator('.layer').first().click();
-const op = page.locator('.layer-opacity input');
-await op.fill('40');
-await page.waitForTimeout(200);
+await wait(page, 150);
+const names2 = await layerNames(page);
+ok(JSON.stringify(names2) === JSON.stringify(names0), `⌘Z undoes the reorder (${names2.join(', ')})`);
+await layerRows(page).first().click();
+await setLayerOpacity(page, 40);
+await wait(page, 200);
+ok(Math.abs((await engineLayers()).at(-1).opacity - 0.4) < 0.01, 'opacity slider sets the active layer to 40%');
+ok(await layerRows(page).first().locator('.sub', { hasText: '40%' }).count() === 1, 'layer row shows 40%');
 await shot('4-opacity');
-console.log('after undo:', await layerNames());
 
-// Eyedropper on the red area (through the top layer)
+// Eyedropper on the red area (through the top layer); one-shot → back to the brush
 await page.keyboard.press('i');
+ok((await activeTool(page)) === 'Eyedropper', 'I selects the eyedropper');
 await page.mouse.click(700, 360);
-await page.locator('.tw-color').click();
-const hex = await page.locator('.hexrow input').inputValue();
-await page.keyboard.press('Escape');
-console.log('picked:', hex, '→ tool back to', await page.locator('.toolbar button.on').first().getAttribute('title'));
+await wait(page, 150);
+const picked = await getColor(page);
+console.log('picked:', picked);
+ok(picked !== '#2e7dd7' && /^#[0-9a-f]{6}$/.test(picked), `eyedropper picks a canvas colour (${picked})`);
+ok((await activeTool(page)) === 'Brush', 'eyedropper returns to the brush');
 
 // Autosave, then reload and check everything came back
-await page.waitForFunction(() => document.querySelector('.savestatus')?.textContent === 'Saved', null, { timeout: 15000 });
-const before = await layerNames();
-await page.goto(url); // without ?new: should reopen the last document
-await page.waitForSelector('.statusbar');
-await page.waitForFunction(() => !document.querySelector('.loading'), null, { timeout: 15000 });
-await page.waitForTimeout(800);
-const after = await layerNames();
-console.log('persisted layers:', JSON.stringify(before) === JSON.stringify(after) ? 'OK' : `MISMATCH ${before} vs ${after}`);
+await page.waitForFunction(() => document.querySelector('.savestatus')?.classList.contains('saved'), null, { timeout: 15000 });
+ok(true, 'autosave reaches "Saved"');
+const before = await engineLayers();
+await ready(page, '?bench'); // without ?new: should reopen the last document
+await wait(page, 600);
+const after = await engineLayers();
+ok(JSON.stringify(before) === JSON.stringify(after), `layers persisted across reload (${after.map((l) => `${l.name}@${l.opacity}`).join(', ')})`);
 await shot('5-after-reload');
 
-// Export PNG
-const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'PNG' }).click()]);
-const png = `${out}/export.png`;
-await dl.saveAs(png);
-console.log('export bytes:', fs.statSync(png).size);
+// Quick export PNG from the menu
+await step('PNG export', async () => {
+  const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 30000 }), menu(page, 'Quick export PNG')]);
+  const png = `${out}/export.png`;
+  await dl.saveAs(png);
+  const buf = fs.readFileSync(png);
+  ok(buf.length > 1000 && buf.subarray(1, 4).toString() === 'PNG', `Quick export PNG → ${buf.length} bytes`);
+});
 
-// Docs dialog
+// Gallery
 await page.keyboard.press('Meta+o');
-await page.waitForSelector('.gallery .card');
-await page.waitForTimeout(300);
-await shot('6-docs');
-console.log('docs listed:', await page.locator('.gallery .card').count());
+await step('gallery', async () => {
+  await page.waitForSelector('.gallery .card', { timeout: 10000 });
+  await wait(page, 300);
+  await shot('6-docs');
+  const n = await page.locator('.gallery .card').count();
+  console.log('docs listed:', n);
+  ok(n >= 1 && (await page.locator('.gallery .card.current').count()) === 1, `⌘O gallery lists the current sketch (${n} cards)`);
+});
+await page.keyboard.press('Escape');
 
-console.log('HUD:', (await page.locator('.hud').innerText()).replace(/\n/g, ' | '));
-console.log('errors:', errors.length ? errors.join('\n') : 'none');
-await browser.close();
+ok(!errors.length, `no page / console errors ${errors.join(' | ')}`);
+await finish(browser);

@@ -1,18 +1,14 @@
 // How dark a committed pencil scribble looks at different zoom levels, and
 // mid-stroke vs after pen-up. Usage: node tools/zoom-density.mjs [url]   (DPR=2 for retina)
-import { chromium } from 'playwright-core';
-const url = process.argv[2] ?? 'http://localhost:5199/';
+import { launch, ready, activeBrush, ok, finish } from './lib/ui.mjs';
 const dpr = +(process.env.DPR ?? 2);
-const browser = await chromium.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--use-angle=metal'] });
-const ctx = await browser.newContext({ viewport: { width: 1200, height: 800 }, deviceScaleFactor: dpr });
-const page = await ctx.newPage();
+const { browser, page, cdp, errors } = await launch({ width: 1200, height: 800, dpr });
 await page.addInitScript(() => {
   localStorage.setItem('graphite:settings', JSON.stringify({ version: 2, state: { brushId: 'pencil', brushes: { pencil: { size: 2.2, opacity: 0.88 } } } }));
 });
-await page.goto(url + '?new&w=1600&h=1200');
-await page.waitForSelector('.statusbar');
+await ready(page, '?new&w=1600&h=1200');
+ok((await activeBrush(page)) === 'Pencil', 'settings preload selects the Pencil');
 await page.keyboard.press('1');
-const cdp = await ctx.newCDPSession(page);
 const pen = (type, x, y, force) => cdp.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, pointerType: 'pen', force });
 
 // Ink in the screen region around the canvas centre: mean of the darkest 2% of pixels.
@@ -31,7 +27,9 @@ async function ink(label) {
     return Math.round((s / n) * 100);
   }, png.toString('base64'));
   console.log(label.padEnd(26), v + '%');
+  ink.values.push(v);
 }
+ink.values = [];
 
 // Scribble: 6 horizontal lines around the centre (600, 400).
 async function scribble(release) {
@@ -54,4 +52,6 @@ await scribble(false);
 await ink('41% while drawing');
 await pen('mouseReleased', 700, 440, 0);
 await ink('41% after pen-up');
-await browser.close();
+ok(ink.values.every((v) => v > 5), 'scribble is visible at every zoom level');
+ok(!errors.length, `no page errors ${errors.join(' | ')}`);
+await finish(browser);

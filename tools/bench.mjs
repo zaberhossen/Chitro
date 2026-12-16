@@ -1,18 +1,13 @@
 // Performance suite against the budgets in PLAN.md §3.9.
 // Usage: node tools/bench.mjs [url]   (run against `pnpm build && pnpm preview` for real numbers)
-import { chromium } from 'playwright-core';
-const url = process.argv[2] ?? 'http://localhost:5199/';
-const browser = await chromium.launch({
-  executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true,
-  args: ['--use-angle=metal', '--disable-renderer-backgrounding', '--disable-background-timer-throttling'],
+// Budgets are reported in the table, not asserted (dev-server numbers are noisy);
+// the script only fails if a brush can't be picked or the page throws.
+import { launch, ready, chooseBrush, ok, finish } from './lib/ui.mjs';
+const { browser, page, cdp, errors } = await launch({
+  width: 1600, height: 1000, dpr: 2, consoleErrors: [],
+  args: ['--disable-renderer-backgrounding', '--disable-background-timer-throttling'],
 });
-const ctx = await browser.newContext({ viewport: { width: 1600, height: 1000 }, deviceScaleFactor: 2 });
-const page = await ctx.newPage();
-const errors = [];
-page.on('pageerror', (e) => errors.push(e.message));
-await page.goto(url + '?new&w=4000&h=3000&bench');
-await page.waitForFunction(() => window.__bench);
-const cdp = await ctx.newCDPSession(page);
+await ready(page, '?new&w=4000&h=3000&bench');
 const pen = (type, x, y, force) => cdp.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, pointerType: 'pen', force });
 
 // Instrument: rAF intervals, long tasks, and timing of commit / undo.
@@ -30,12 +25,13 @@ await page.evaluate(() => {
   e.on('stats', (s) => { if (s.frameMs) b.stats.push(s); });
 });
 
-const pick = async (name) => page.getByRole('button', { name, exact: true }).first().click();
+// Pick the preset, then hide the UI (Tab) so panels don't sit over the scribble.
+const pick = async (name) => { await chooseBrush(page, name); await page.keyboard.press('Tab'); };
 const results = [];
 const row = (metric, value, budget, unit = 'ms') => results.push({ metric, value: +value.toFixed(2), budget, unit, ok: value <= budget });
 
 for (const brush of ['Pencil', 'Airbrush', 'Watercolor', 'Smudge']) {
-  await pick(brush).catch(() => {});
+  ok(await pick(brush).then(() => true, () => false), `picked ${brush}`);
   await page.evaluate(() => { const b = window.__bench; b.frames.length = 0; b.long.length = 0; b.stats.length = 0; });
   // 600 samples in a loop, like a fast scribble.
   await pen('mousePressed', 400, 500, 0.5);
@@ -54,6 +50,7 @@ for (const brush of ['Pencil', 'Airbrush', 'Watercolor', 'Smudge']) {
   row(`${brush}: frame worst (JS)`, r.max, 8);
   row(`${brush}: stroke commit`, r.commit, 4);
   row(`${brush}: long tasks while drawing`, r.long, 0, '');
+  await page.keyboard.press('Tab'); // UI back for the next pick
 }
 
 const undo = await page.evaluate(async () => {
@@ -101,10 +98,10 @@ const io = await page.evaluate(async () => {
   return { apply, saveNative, openNative, psdMs, nativeMB: native.size / 1048576, psdMB: psd.size / 1048576 };
 });
 row('Open 4K / 20 layers (upload only)', io.apply, 1500);
-row(`Open 4K / 20 layers from .graphite (${io.nativeMB.toFixed(0)} MB)`, io.openNative, 1500);
-row('Save .graphite 4K / 20 layers', io.saveNative, 3000);
+row(`Open 4K / 20 layers from .chitro (${io.nativeMB.toFixed(0)} MB)`, io.openNative, 1500);
+row('Save .chitro 4K / 20 layers', io.saveNative, 3000);
 row(`PSD export 4K / 20 layers (${io.psdMB.toFixed(0)} MB)`, io.psdMs, 3000);
 
 console.table(results.map((r) => ({ metric: r.metric, value: `${r.value}${r.unit}`, budget: `≤ ${r.budget}${r.unit}`, ok: r.ok ? '✓' : '✗' })));
-console.log('errors:', errors.length ? errors : 'none');
-await browser.close();
+ok(!errors.length, `no page errors ${errors.join(' | ')}`);
+await finish(browser);
