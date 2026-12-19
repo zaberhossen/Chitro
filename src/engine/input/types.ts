@@ -18,7 +18,8 @@ const TILT_RANGE = (60 * Math.PI) / 180;
 
 /** Altitude/azimuth from a PointerEvent (native angles when present, else tiltX/tiltY). */
 export function penAngles(e: PointerEvent): { tilt: number; azimuth: number } {
-  if (e.pointerType !== 'pen') return { tilt: 0, azimuth: 0 };
+  // A Wacom pen reported as 'mouse' (Chromium on macOS) still carries tilt.
+  if (e.pointerType !== 'pen' && !e.tiltX && !e.tiltY) return { tilt: 0, azimuth: 0 };
   const ext = e as PointerEvent & { altitudeAngle?: number; azimuthAngle?: number };
   let altitude: number;
   let azimuth: number;

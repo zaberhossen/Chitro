@@ -1745,8 +1745,14 @@ export class Engine {
     const s = this.stroke;
     if (s && e.pointerId === s.pointerId) {
       const list = coalesced(e);
+      // Chromium on macOS can report a Wacom pen as a mouse (after trackpad input).
+      // The event itself still has real pressure, but its coalesced samples may be a
+      // flat 0.5: switch the stroke to pen and take the pressure from the event.
+      const fakeMouse = e.pointerType === 'mouse' && e.pressure > 0 && e.pressure !== 0.5;
+      if (fakeMouse) s.pointerType = 'pen';
       for (const ce of list) {
         const raw = toRawSample(ce, this.rect);
+        if (fakeMouse && (raw.pressure === 0.5 || raw.pressure === 0)) raw.pressure = e.pressure;
         s.pressures.add(raw.pressure);
         this.pending.push(raw);
       }
