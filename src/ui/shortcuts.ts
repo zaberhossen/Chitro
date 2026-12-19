@@ -68,6 +68,8 @@ export const ACTIONS: Action[] = [
   { id: 'zoomIn', label: 'Zoom in', group: 'View', keys: ['=', '+'], icon: 'zoomIn', run: (c) => c.engine.zoomBy(1.25), repeat: true },
   { id: 'zoomOut', label: 'Zoom out', group: 'View', keys: ['-'], icon: 'zoomOut', run: (c) => c.engine.zoomBy(0.8), repeat: true },
   { id: 'mirror', label: 'Mirror view', group: 'View', keys: ['m'], icon: 'mirror', run: (c) => c.engine.flip() },
+  { id: 'rotLeft', label: 'Rotate left', group: 'View', keys: [',', '4'], run: (c) => c.engine.rotateBy(-5), repeat: true },
+  { id: 'rotRight', label: 'Rotate right', group: 'View', keys: ['.', '6'], run: (c) => c.engine.rotateBy(5), repeat: true },
   { id: 'resetRot', label: 'Reset rotation', group: 'View', keys: ['r'], run: (c) => c.engine.resetRotation() },
   { id: 'hideUI', label: 'Hide UI', group: 'View', keys: ['tab'], run: () => app().set({ uiHidden: !app().uiHidden }) },
   { id: 'fullscreen', label: 'Full screen', group: 'View', keys: ['mod+ctrl+f', 'f11'], run: () => toggleFullscreen() },

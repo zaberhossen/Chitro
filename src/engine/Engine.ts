@@ -255,6 +255,26 @@ export class Engine {
     on(canvas, 'lostpointercapture', (e) => this.onPointerUp(e, true));
     on(canvas, 'contextmenu', (e) => e.preventDefault());
     on(canvas, 'wheel', (e) => this.onWheel(e), { passive: false });
+    // Safari: trackpad two-finger rotate arrives only as gesture events (Chrome sends nothing).
+    // Zoom still comes through ctrl+wheel, so only the rotation is used here.
+    let gestureRot = 0;
+    const gesture = (e: Event, start: boolean) => {
+      e.preventDefault();
+      if (this.touches.size) return; // touch screens rotate through pointer events
+      const deg = (e as Event & { rotation?: number }).rotation ?? 0;
+      if (start) { gestureRot = 0; return; }
+      const d = deg - gestureRot;
+      gestureRot = deg;
+      if (!d) return;
+      this.rect = this.canvas.getBoundingClientRect();
+      const ge = e as Event & { clientX?: number; clientY?: number };
+      const x = ge.clientX !== undefined ? ge.clientX - this.rect.left : this.viewport.screenW / 2;
+      const y = ge.clientY !== undefined ? ge.clientY - this.rect.top : this.viewport.screenH / 2;
+      this.viewport.rotateAt((d * Math.PI) / 180, x, y);
+      this.viewChanged();
+    };
+    on(canvas, 'gesturestart' as keyof HTMLElementEventMap, (e) => gesture(e, true), { passive: false });
+    on(canvas, 'gesturechange' as keyof HTMLElementEventMap, (e) => gesture(e, false), { passive: false });
     on(window, 'keydown', (e) => this.onKey(e, true));
     on(window, 'keyup', (e) => this.onKey(e, false));
     on(window, 'blur', () => { this.spaceDown = false; this.altDown = false; this.updateCursor(); });
@@ -1300,6 +1320,8 @@ export class Engine {
   }
   actualPixels() { this.viewport.actualPixels(); this.viewChanged(); }
   resetRotation() { this.viewport.setRotation(0); this.viewChanged(); }
+  /** Rotate the view by `deg` around the screen centre (keys / Wacom touch ring). */
+  rotateBy(deg: number) { this.viewport.rotateAt((deg * Math.PI) / 180, this.viewport.screenW / 2, this.viewport.screenH / 2); this.viewChanged(); }
   flip() { this.viewport.flip(); this.viewChanged(); }
   zoomBy(f: number) { this.viewport.zoomAt(f, this.viewport.screenW / 2, this.viewport.screenH / 2); this.viewChanged(); }
 
