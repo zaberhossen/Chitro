@@ -1500,6 +1500,12 @@ export class Engine {
   }
 
   private mapPressure(r: RawSample, s: ActiveStroke): number {
+    if (s.pointerType === 'mouse' && r.pressure > 0 && r.pressure !== 0.5) {
+      // Chromium on macOS sometimes reports a Wacom pen as a mouse after trackpad
+      // input (e.g. a pinch-zoom). A real mouse is always exactly 0.5, so real
+      // pressure values mean it's a pen: treat the rest of the stroke as one.
+      s.pointerType = 'pen';
+    }
     if (s.pointerType !== 'pen') return 1; // mouse reports a flat 0.5 while pressed
     return this.curve.map(r.pressure);
   }
